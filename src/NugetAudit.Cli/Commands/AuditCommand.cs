@@ -180,7 +180,7 @@ internal static class AuditCommand
 
         // Suppress progress when stdout is redirected (CI pipelines, file output) or in --check mode.
         // \r line-overwriting does not work in redirected output, and --check is a CI-first flag.
-        bool showProgress = !Console.IsOutputRedirected && !check;
+        bool showProgress = Console.IsOutputRedirected is false && check is false;
 
         try
         {
@@ -241,7 +241,7 @@ internal static class AuditCommand
         }
 
         // All packages that need review (used for counts and as the base for CSV/JSON).
-        PackageInfo[] allNeedsReview = showAll
+        PackageInfo[] allNeedsReview = showAll is true
             ? result.Packages
             : result.Packages.Where(p => CommandHelpers.NeedsReview.Contains(p.TrustStatus)).ToArray();
 
@@ -253,13 +253,13 @@ internal static class AuditCommand
 
         // For table format: apply per-owner transitive grouping unless --all or --verbose.
         // CSV/JSON always receives the full set (machine-readable output should be complete).
-        bool applyGrouping = isTableFormat && !showAll && !verbose;
+        bool applyGrouping = isTableFormat && showAll is false && verbose is false;
 
         PackageInfo[] tablePackages;
         int suppressedTransitiveCount = 0;
         PackageInfo[] renderedTransNeedsReview;
 
-        if (applyGrouping)
+        if (applyGrouping is true)
         {
             var directNeedsReview = allNeedsReview
                 .Where(p => p.DependencyType == DependencyType.Direct)
@@ -283,7 +283,7 @@ internal static class AuditCommand
         }
 
         // --- Normal Table/CSV/JSON Output ---
-        if (!showAll)
+        if (showAll is false)
         {
             Console.WriteLine(
                 $"Filtering to show only packages needing review... Found {allNeedsReview.Length} package(s) needing review.");
@@ -317,7 +317,7 @@ internal static class AuditCommand
         RenderTransitiveNuGetWhy(renderedTransNeedsReview, path);
         RenderAdvisories(result);
 
-        if (!showAll)
+        if (showAll is false)
         {
             AnsiConsole.MarkupLine("[grey]Run [bold]nuget-audit audit --all[/] to show all packages in the table.[/]");
         }
@@ -338,12 +338,12 @@ internal static class AuditCommand
     /// </summary>
     private static void RenderSponsorNudge()
     {
-        if (Console.IsOutputRedirected)
+        if (Console.IsOutputRedirected is true)
         {
             return;
         }
 
-        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NUGET_AUDIT_NO_SPONSOR")))
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NUGET_AUDIT_NO_SPONSOR")) is false)
         {
             return;
         }
@@ -395,7 +395,7 @@ internal static class AuditCommand
 
             var plain = group
                 .Where(p => p.ExecutableContent is null || p.ExecutableContent.Length == 0)
-                .Where(p => !p.IsDeprecated && !p.HasVulnerabilities)
+                .Where(p => p.IsDeprecated is false && p.HasVulnerabilities is false)
                 .OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -459,7 +459,7 @@ internal static class AuditCommand
         bool hasPsmAdvisory = result.PsmStatus is PackageSourceMappingStatus.NotConfigured;
         bool hasAdvisoryIssue = hasLockAdvisory || hasPsmAdvisory;
 
-        if (hasAdvisoryIssue)
+        if (hasAdvisoryIssue is true)
         {
             Console.WriteLine();
         }
@@ -477,7 +477,7 @@ internal static class AuditCommand
             AnsiConsole.MarkupLine("[red]Security advisory: RestoreLockedMode=true is set but no Directory.Build.targets with a nuget-audit invocation was found.[/]");
         }
 
-        if (hasPsmAdvisory)
+        if (hasPsmAdvisory is true)
         {
             AnsiConsole.MarkupLine("[red]Security advisory: Package Source Mapping is not configured  -- dependency confusion risk with multiple feeds.[/]");
         }
@@ -505,7 +505,7 @@ internal static class AuditCommand
         AnsiConsole.MarkupLine("[cyan bold]=================================================================[/]");
         AnsiConsole.WriteLine();
 
-        if (includeExisting)
+        if (includeExisting is true)
         {
             PackageListFormatter.RenderAll(result.Packages);
         }
@@ -554,7 +554,7 @@ internal static class AuditCommand
     /// <param name="result">The audit result.</param>
     private static void RenderNoTrustConfigWarning(AuditResult result)
     {
-        if (result.HasTrustConfig)
+        if (result.HasTrustConfig is true)
         {
             return;
         }
@@ -699,7 +699,7 @@ internal static class AuditCommand
             return;
         }
 
-        var nonTrusted = recent.Where(x => !Trusted.Contains(x.pkg.TrustStatus)).ToArray();
+        var nonTrusted = recent.Where(x => Trusted.Contains(x.pkg.TrustStatus) is false).ToArray();
         var trusted = recent.Where(x => Trusted.Contains(x.pkg.TrustStatus)).ToArray();
 
         // Non-trusted entries are always listed individually  -- these are the actionable signal.
@@ -716,7 +716,7 @@ internal static class AuditCommand
         // Trusted/verified entries: collapse to a count line unless --verbose.
         if (trusted.Length > 0)
         {
-            if (verbose)
+            if (verbose is true)
             {
                 foreach (var (pkg, days) in trusted)
                 {
@@ -736,7 +736,7 @@ internal static class AuditCommand
             }
         }
 
-        if (nonTrusted.Length == 0 && trusted.Length > 0 && !verbose)
+        if (nonTrusted.Length == 0 && trusted.Length > 0 && verbose is false)
         {
             // All recent packages are trusted  -- no actionable signal to highlight.
         }

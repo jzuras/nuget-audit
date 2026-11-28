@@ -156,12 +156,12 @@ public class PrivateFeedResolver : IPrivateFeedResolver
                 }
 
                 // Skip nuget.org sources.
-                if (val.Contains("nuget.org", StringComparison.OrdinalIgnoreCase))
+                if (val.Contains("nuget.org", StringComparison.OrdinalIgnoreCase) is true)
                 {
                     continue;
                 }
 
-                if (seenNames.Add(key))
+                if (seenNames.Add(key) is true)
                 {
                     feeds.Add(new FeedDefinition(key, val, configPath));
                 }
@@ -199,7 +199,7 @@ public class PrivateFeedResolver : IPrivateFeedResolver
             {
                 string? sourceKey = source.Attribute("key")?.Value;
 
-                if (string.IsNullOrWhiteSpace(sourceKey))
+                if (string.IsNullOrWhiteSpace(sourceKey) is true)
                 {
                     continue;
                 }
@@ -208,12 +208,12 @@ public class PrivateFeedResolver : IPrivateFeedResolver
                 {
                     string? pattern = pkg.Attribute("pattern")?.Value;
 
-                    if (string.IsNullOrWhiteSpace(pattern))
+                    if (string.IsNullOrWhiteSpace(pattern) is true)
                     {
                         continue;
                     }
 
-                    if (MatchesPattern(packageId, pattern))
+                    if (MatchesPattern(packageId, pattern) is true)
                     {
                         return sourceKey;
                     }
@@ -238,7 +238,7 @@ public class PrivateFeedResolver : IPrivateFeedResolver
             return true;
         }
 
-        if (!pattern.Contains('*', StringComparison.Ordinal))
+        if (pattern.Contains('*', StringComparison.Ordinal) is false)
         {
             return string.Equals(packageId, pattern, StringComparison.OrdinalIgnoreCase);
         }
@@ -299,7 +299,7 @@ public class PrivateFeedResolver : IPrivateFeedResolver
                     a.Attribute("key")?.Value, "ClearTextPassword", StringComparison.OrdinalIgnoreCase))
                 ?.Attribute("value")?.Value;
 
-            if (!string.IsNullOrWhiteSpace(clearPwd))
+            if (string.IsNullOrWhiteSpace(clearPwd) is false)
             {
                 return new FeedCredential(username ?? string.Empty, clearPwd, FeedAuthScheme.Basic);
             }
@@ -309,7 +309,7 @@ public class PrivateFeedResolver : IPrivateFeedResolver
                     a.Attribute("key")?.Value, "Password", StringComparison.OrdinalIgnoreCase))
                 ?.Attribute("value")?.Value;
 
-            if (!string.IsNullOrWhiteSpace(encPwd))
+            if (string.IsNullOrWhiteSpace(encPwd) is false)
             {
                 string? decrypted = TryDecryptDpapi(encPwd);
 
@@ -331,7 +331,13 @@ public class PrivateFeedResolver : IPrivateFeedResolver
     /// <returns>The decrypted password string, or null if decryption failed or is unsupported.</returns>
     private static string? TryDecryptDpapi(string base64Encrypted)
     {
+        // CA1416's platform-guard flow analysis recognizes the `!IsOSPlatform(...)` negation form
+        // but not the `is false` pattern; using the pattern makes CA1416 lose track that the code
+        // below is Windows-only (ProtectedData.Unprotect is a Windows-only API). Keep the negation
+        // form so CA1416 narrows correctly, and suppress the JCZ002 house-style rule for this guard.
+#pragma warning disable JCZ002
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+#pragma warning restore JCZ002
         {
             return null;
         }
@@ -402,7 +408,7 @@ public class PrivateFeedResolver : IPrivateFeedResolver
 
             string json = stdout.Trim();
 
-            if (string.IsNullOrWhiteSpace(json))
+            if (string.IsNullOrWhiteSpace(json) is true)
             {
                 return null;
             }
@@ -445,24 +451,24 @@ public class PrivateFeedResolver : IPrivateFeedResolver
         // 1. NUGET_CREDENTIALPROVIDERS_PATH env var.
         string? envPath = Environment.GetEnvironmentVariable("NUGET_CREDENTIALPROVIDERS_PATH");
 
-        if (!string.IsNullOrWhiteSpace(envPath))
+        if (string.IsNullOrWhiteSpace(envPath) is false)
         {
             string candidate = Path.Combine(envPath, exeName);
 
-            if (File.Exists(candidate))
+            if (File.Exists(candidate) is true)
             {
                 return candidate;
             }
         }
 
         // 2. netfx path (Windows only).
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) is true)
         {
             string netfxPath = Path.Combine(
                 userProfile,
                 ".nuget", "plugins", "netfx", "CredentialProvider.Microsoft", exeName);
 
-            if (File.Exists(netfxPath))
+            if (File.Exists(netfxPath) is true)
             {
                 return netfxPath;
             }
@@ -473,7 +479,7 @@ public class PrivateFeedResolver : IPrivateFeedResolver
             userProfile,
             ".nuget", "plugins", "netcore", "CredentialProvider.Microsoft", exeName);
 
-        if (File.Exists(netcorePath))
+        if (File.Exists(netcorePath) is true)
         {
             return netcorePath;
         }
@@ -492,7 +498,7 @@ public class PrivateFeedResolver : IPrivateFeedResolver
     {
         string? pathEnv = Environment.GetEnvironmentVariable("PATH");
 
-        if (string.IsNullOrWhiteSpace(pathEnv))
+        if (string.IsNullOrWhiteSpace(pathEnv) is true)
         {
             return null;
         }
@@ -501,7 +507,7 @@ public class PrivateFeedResolver : IPrivateFeedResolver
         {
             string candidate = Path.Combine(dir, exeName);
 
-            if (File.Exists(candidate))
+            if (File.Exists(candidate) is true)
             {
                 return candidate;
             }
@@ -530,7 +536,7 @@ public class PrivateFeedResolver : IPrivateFeedResolver
     {
         try
         {
-            string indexUrl = feedUrl.TrimEnd('/').EndsWith("index.json", StringComparison.OrdinalIgnoreCase)
+            string indexUrl = feedUrl.TrimEnd('/').EndsWith("index.json", StringComparison.OrdinalIgnoreCase) is true
                 ? feedUrl
                 : feedUrl.TrimEnd('/') + "/index.json";
 

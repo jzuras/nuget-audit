@@ -15,7 +15,7 @@ public static class NuGetConfigLocator
     /// <returns>The full path to the global NuGet.Config file.</returns>
     public static string GetGlobalNuGetConfigPath()
     {
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) is true)
         {
             return Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

@@ -99,7 +99,7 @@ internal static class PackageInfoBuilder
         // Prefer the caller's packageId casing over regData.PackageId — private feed registration
         // APIs (e.g. GitHub Packages) return IDs in lowercase, which would corrupt display.
         // When both refer to the same package (case-insensitive match), the caller's casing wins.
-        string resolvedId = string.Equals(regData?.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
+        string resolvedId = string.Equals(regData?.PackageId, packageId, StringComparison.OrdinalIgnoreCase) is true
             ? packageId
             : (regData?.PackageId ?? packageId);
 

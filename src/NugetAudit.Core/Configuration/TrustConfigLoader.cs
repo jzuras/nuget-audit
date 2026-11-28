@@ -27,7 +27,7 @@ public class TrustConfigLoader : ITrustConfigLoader
     /// <exception cref="InvalidDataException">Thrown when the JSON cannot be deserialized into a TrustConfig.</exception>
     public TrustConfig Load(string path)
     {
-        if (!File.Exists(path))
+        if (File.Exists(path) is false)
         {
             throw new FileNotFoundException($"TrustConfig.json not found at '{path}'.", path);
         }
@@ -44,7 +44,7 @@ public class TrustConfigLoader : ITrustConfigLoader
     /// <inheritdoc />
     public (TrustConfig Config, bool FileFound) LoadOrDefault(string path)
     {
-        if (!File.Exists(path))
+        if (File.Exists(path) is false)
         {
             return (new TrustConfig([], [], TrustConfigLoader.DefaultRecentDaysThreshold), false);
         }

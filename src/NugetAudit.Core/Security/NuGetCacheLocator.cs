@@ -22,11 +22,11 @@ public static class NuGetCacheLocator
     {
         string? envPath = Environment.GetEnvironmentVariable(NuGetCacheLocator.NuGetPackagesEnvVar);
 
-        if (!string.IsNullOrWhiteSpace(envPath))
+        if (string.IsNullOrWhiteSpace(envPath) is false)
         {
             string fullPath = Path.GetFullPath(envPath);
 
-            if (Directory.Exists(fullPath))
+            if (Directory.Exists(fullPath) is true)
             {
                 return fullPath;
             }

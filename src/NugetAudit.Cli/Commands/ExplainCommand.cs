@@ -126,8 +126,8 @@ internal static class ExplainCommand
         AnsiConsole.MarkupLine("[grey]         <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>[/]");
         AnsiConsole.MarkupLine("[grey]         <RestoreLockedMode>true</RestoreLockedMode>[/]");
         AnsiConsole.MarkupLine("[grey]       </PropertyGroup>[/]");
-        AnsiConsole.MarkupLine("[grey]  2. Run: [bold white]dotnet restore --force-evaluate --configuration Release[/][/]");
-        AnsiConsole.MarkupLine("[grey]     Generates packages.lock.json. Use --configuration Release (or whichever[/]");
+        AnsiConsole.MarkupLine("[grey]  2. Run: [bold white]dotnet restore --force-evaluate -p:Configuration=Release[/][/]");
+        AnsiConsole.MarkupLine("[grey]     Generates packages.lock.json. Pass -p:Configuration=Release (or whichever[/]");
         AnsiConsole.MarkupLine("[grey]     config CI uses) -- the SDK injects different packages in Debug vs. Release[/]");
         AnsiConsole.MarkupLine("[grey]     for some project types (e.g. Blazor WASM hot-reload package). Committing[/]");
         AnsiConsole.MarkupLine("[grey]     a Debug lock file and restoring in Release (or vice versa) causes NU1004.[/]");

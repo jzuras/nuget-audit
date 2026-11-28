@@ -195,6 +195,16 @@ nuget-audit trust-owner <owner> --path .
 nuget-audit trust-package <id> <version> --path .
 ```
 
+By default, running `trust-package` again for an ID that is already trusted **replaces** its
+version — this is the re-trust migration for the `VersionChanged` case (you reviewed the new
+version and are moving trust to it). To instead trust **multiple versions of the same package at
+once** — e.g. different projects legitimately pin different versions — pass `--add`, which appends
+the version rather than replacing:
+
+```bash
+nuget-audit trust-package <id> <version> --add --path .
+```
+
 **When to use `trustedOwners` vs `trustedPackages`:** Add an owner to `trustedOwners` for
 publishers you trust across their entire catalog — well-known organizations whose packages
 you use broadly. Use `trustedPackages` for everything else, including verified packages
@@ -504,7 +514,7 @@ Pair `nuget-audit` with:
 - **NuGet lock files** (`packages.lock.json` + `RestorePackagesWithLockFile=true` to generate, `RestoreLockedMode=true` to enforce) — pins the resolved graph; `dotnet restore` cannot silently pull in different versions
 - **Package Source Mapping** — locks packages to specific feeds, preventing dependency confusion attacks
 - **Central Package Management** — centralizes version declarations in `Directory.Packages.props`
-- **NuGet package signing** (`<trustedSigners>`) — cryptographic publisher verification; signatures break if a new owner signs with a different key, providing ownership-transfer detection beyond the recency window
+- **NuGet package signing** (`<trustedSigners>`) — cryptographic publisher verification; signatures break if a new owner signs with a different key, providing ownership-transfer detection beyond the recency window. Note: the same mechanism also breaks when a publisher **legitimately rotates its own certificate**, so pinned fingerprints need manual updates — e.g. Microsoft's author-cert rotation requires adding the new fingerprint (`dotnet nuget trust author Microsoft <fingerprint> --algorithm SHA256`) or installs fail with NU3034. This is a property of trusted-signer config you manage yourself; nuget-audit does not enforce signer trust or emit NU3034.
 - **`dotnet list package --vulnerable`** — severity levels and advisory URLs for known CVEs
 - **`dotnet nuget why`** — dependency chains for transitive packages
 

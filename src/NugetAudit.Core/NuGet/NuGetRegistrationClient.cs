@@ -100,7 +100,7 @@ public class NuGetRegistrationClient : INuGetRegistrationClient
             // This handles the case where a package ID later appears on nuget.org at a newer
             // version (e.g. v14) while the project still uses a version (e.g. v13) that was
             // always only on a private feed.
-            if (IsVersionOutsideIndexRange(index, version))
+            if (IsVersionOutsideIndexRange(index, version) is true)
             {
                 return new PackageMetadataResult(RegistrationOutcome.PrivateFeed, null, null);
             }
@@ -171,7 +171,7 @@ public class NuGetRegistrationClient : INuGetRegistrationClient
             }
 
             return [.. selectedGroup.Dependencies
-                .Where(d => !string.IsNullOrWhiteSpace(d.Id))
+                .Where(d => string.IsNullOrWhiteSpace(d.Id) is false)
                 .Select(d => new PackageDependency(d.Id!, d.Range ?? string.Empty))];
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
@@ -257,7 +257,7 @@ public class NuGetRegistrationClient : INuGetRegistrationClient
 
         // 2. For net5.0+ TFMs walk down compatible versions before falling back to netstandard.
         //    e.g. net10.0 → net9.0 → net8.0 → ... → net5.0 → netcoreapp3.1 → netcoreapp3.0
-        if (TryParseNetMajor(targetFramework, out int major))
+        if (TryParseNetMajor(targetFramework, out int major) is true)
         {
             for (int v = major - 1; v >= 5; v--)
             {
@@ -323,8 +323,8 @@ public class NuGetRegistrationClient : INuGetRegistrationClient
         major = 0;
 
         // Must start with "net" and end with ".0" with digits in between.
-        if (!tfm.StartsWith("net", StringComparison.OrdinalIgnoreCase)
-            || !tfm.EndsWith(".0", StringComparison.Ordinal)
+        if (tfm.StartsWith("net", StringComparison.OrdinalIgnoreCase) is false
+            || tfm.EndsWith(".0", StringComparison.Ordinal) is false
             || tfm.Length <= 5)
         {
             return false;
@@ -501,11 +501,11 @@ public class NuGetRegistrationClient : INuGetRegistrationClient
         var data = new PackageRegistrationData(
             PackageId: entry.Id ?? packageId,
             Version: entry.Version ?? string.Empty,
-            Authors: string.IsNullOrWhiteSpace(entry.Authors) ? null : entry.Authors,
-            Description: string.IsNullOrWhiteSpace(entry.Description) ? null : entry.Description,
-            ProjectUrl: string.IsNullOrWhiteSpace(entry.ProjectUrl) ? null : entry.ProjectUrl,
-            LicenseExpression: string.IsNullOrWhiteSpace(entry.LicenseExpression) ? null : entry.LicenseExpression,
-            LicenseUrl: string.IsNullOrWhiteSpace(entry.LicenseUrl) ? null : entry.LicenseUrl,
+            Authors: string.IsNullOrWhiteSpace(entry.Authors) is true ? null : entry.Authors,
+            Description: string.IsNullOrWhiteSpace(entry.Description) is true ? null : entry.Description,
+            ProjectUrl: string.IsNullOrWhiteSpace(entry.ProjectUrl) is true ? null : entry.ProjectUrl,
+            LicenseExpression: string.IsNullOrWhiteSpace(entry.LicenseExpression) is true ? null : entry.LicenseExpression,
+            LicenseUrl: string.IsNullOrWhiteSpace(entry.LicenseUrl) is true ? null : entry.LicenseUrl,
             Published: entry.Published,
             IsDeprecated: entry.Deprecation is JsonNode deprecation
                 && deprecation.GetValueKind() != JsonValueKind.Null,

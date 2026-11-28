@@ -307,11 +307,18 @@ Run nuget-audit audit for full details.</code></pre>
 
     <h2 id="trust-package">nuget-audit trust-package</h2>
     <p>Add or update a package/version entry in the <code>trustedPackages</code> list.</p>
-    <pre><code>nuget-audit trust-package &lt;id&gt; &lt;version&gt; [--path &lt;dir&gt;] [--trust-config &lt;path&gt;]</code></pre>
+    <pre><code>nuget-audit trust-package &lt;id&gt; &lt;version&gt; [--add] [--path &lt;dir&gt;] [--trust-config &lt;path&gt;]</code></pre>
     <p>
       If the package ID already exists with a different version (<code>VersionChanged</code>
-      scenario), the entry is updated in place. If the exact ID+version is already trusted,
-      exits with no change.
+      scenario), the entry is updated in place — this is the re-trust migration, moving trust to the
+      new version. If the exact ID+version is already trusted, exits with no change.
+    </p>
+    <p>
+      <strong><code>--add</code></strong> changes that behavior: instead of replacing the existing
+      version, it <em>appends</em> the new one, so multiple versions of the same package id can be
+      trusted at the same time — useful when different projects legitimately pin different versions.
+      A plain <code>trust-package</code> run (without <code>--add</code>) against an id that already
+      has several trusted versions collapses them back to the single new version.
     </p>
 
     <h2 id="guide-cmd">nuget-audit guide</h2>
@@ -431,7 +438,11 @@ Recently published (within 14 days — higher supply chain risk):
       version is new code. Review the changelog and update your entry:
     </p>
     <pre><code>nuget-audit trust-package SomePackage 3.0.0 --path .</code></pre>
-    <p>This updates the existing entry in place.</p>
+    <p>
+      This updates the existing entry in place. To instead keep both the old and new versions
+      trusted — e.g. when different projects legitimately pin different versions — add
+      <code>--add</code>.
+    </p>
 
     <h2 id="policy-enforcement">Package policy enforcement</h2>
     <p>
@@ -547,7 +558,7 @@ nuget-audit audit --format json --output "audit-2026-01-05.json" --path .</code>
       <li><strong>NuGet lock files</strong> (<code>packages.lock.json</code> + <code>RestorePackagesWithLockFile=true</code> to generate, <code>RestoreLockedMode=true</code> to enforce) — pins the resolved graph; <code>dotnet restore</code> cannot silently pull in different versions between runs. Run <code>nuget-audit explain lock-files</code> for setup steps.</li>
       <li><strong>Package Source Mapping</strong> — locks packages to specific feeds, preventing dependency confusion attacks. Run <code>nuget-audit explain psm</code> for details.</li>
       <li><strong>Central Package Management</strong> — centralizes version declarations in <code>Directory.Packages.props</code>; version changes are visible in one place</li>
-      <li><strong>NuGet package signing</strong> (<code>&lt;trustedSigners&gt;</code>) — cryptographic publisher verification; signatures break if a new owner signs with a different key</li>
+      <li><strong>NuGet package signing</strong> (<code>&lt;trustedSigners&gt;</code>) — cryptographic publisher verification; signatures break if a new owner signs with a different key. Note: the same mechanism also breaks when a publisher <strong>legitimately rotates its own certificate</strong>, so pinned fingerprints need manual updates — e.g. Microsoft's author-cert rotation requires adding the new fingerprint (<code>dotnet nuget trust author Microsoft &lt;fingerprint&gt; --algorithm SHA256</code>) or installs fail with NU3034. This is a property of trusted-signer config you manage yourself; nuget-audit does not enforce signer trust or emit NU3034.</li>
       <li><strong><code>dotnet list package --vulnerable</code></strong> — severity levels and advisory URLs for known CVEs</li>
       <li><strong><code>dotnet nuget why</code></strong> — traces dependency chains for transitive packages</li>
     </ul>

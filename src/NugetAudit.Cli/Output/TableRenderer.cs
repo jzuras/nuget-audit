@@ -159,8 +159,8 @@ internal static class TableRenderer
     private static void WriteDataRow(PackageInfo pkg, int[] widths, bool hasExecData)
     {
         string rowColor  = GetTrustColor(pkg.TrustStatus);
-        string deprColor = pkg.IsDeprecated ? "red" : rowColor;
-        string vulnColor = pkg.HasVulnerabilities ? "red" : rowColor;
+        string deprColor = pkg.IsDeprecated is true ? "red" : rowColor;
+        string vulnColor = pkg.HasVulnerabilities is true ? "red" : rowColor;
 
         string fullId     = pkg.PackageId;
         int idW           = widths[ColId];
@@ -172,8 +172,8 @@ internal static class TableRenderer
         string owners   = FormatOwners(pkg.Owners).PadRight(widths[ColOwners]);
         string verified = VerifiedLabel(pkg).PadRight(widths[ColVerified]);
         string trust    = FormatTrustStatus(pkg.TrustStatus).PadRight(widths[ColTrust]);
-        string depr     = (pkg.IsDeprecated ? "Yes" : "No").PadRight(widths[ColDepr]);
-        string vuln     = (pkg.HasVulnerabilities ? "Yes" : "No").PadRight(widths[ColVuln]);
+        string depr     = (pkg.IsDeprecated is true ? "Yes" : "No").PadRight(widths[ColDepr]);
+        string vuln     = (pkg.HasVulnerabilities is true ? "Yes" : "No").PadRight(widths[ColVuln]);
 
         var sb = new StringBuilder();
         sb.Append(CultureInfo.InvariantCulture, $"[{rowColor}]{Markup.Escape(type)}[/]");
@@ -229,17 +229,17 @@ internal static class TableRenderer
         int ownersW   = Math.Max("Owners".Length,    sorted.Max(p => FormatOwners(p.Owners).Length));
         int verifiedW = Math.Max("Verified".Length,  sorted.Max(p => VerifiedLabel(p).Length));
         int trustW    = Math.Max("Trust".Length,     sorted.Max(p => FormatTrustStatus(p.TrustStatus).Length));
-        int deprW     = Math.Max("Depr".Length,      sorted.Max(p => (p.IsDeprecated ? "Yes" : "No").Length));
-        int vulnW     = Math.Max("Vuln".Length,      sorted.Max(p => (p.HasVulnerabilities ? "Yes" : "No").Length));
-        int execW     = hasExecData
+        int deprW     = Math.Max("Depr".Length,      sorted.Max(p => (p.IsDeprecated is true ? "Yes" : "No").Length));
+        int vulnW     = Math.Max("Vuln".Length,      sorted.Max(p => (p.HasVulnerabilities is true ? "Yes" : "No").Length));
+        int execW     = hasExecData is true
             ? Math.Max("Exec".Length, sorted.Max(p => ExecLabel(p).Length))
             : 0;
 
         // Total width consumed by all non-PackageId columns plus 2-space separators.
-        int numCols    = hasExecData ? 9 : 8;
+        int numCols    = hasExecData is true ? 9 : 8;
         int separators = (numCols - 1) * 2;
         int fixedWidth = typeW + verW + ownersW + verifiedW + trustW + deprW + vulnW
-            + (hasExecData ? execW : 0)
+            + (hasExecData is true ? execW : 0)
             + separators;
 
         // Cap PackageId to what remains within the terminal, but never below the header width.
@@ -310,7 +310,7 @@ internal static class TableRenderer
     /// <returns>A display string for the Verified column.</returns>
     private static string VerifiedLabel(PackageInfo pkg)
     {
-        return pkg.Verified is null ? "N/A" : (pkg.Verified.Value ? "Yes" : "No");
+        return pkg.Verified is null ? "N/A" : (pkg.Verified.Value is true ? "Yes" : "No");
     }
 
     /// <summary>

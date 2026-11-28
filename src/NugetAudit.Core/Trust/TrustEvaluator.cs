@@ -26,7 +26,7 @@ public class TrustEvaluator : ITrustEvaluator
                 config.TrustedOwners.Any(trusted =>
                     string.Equals(trusted, owner, StringComparison.OrdinalIgnoreCase)));
 
-            if (hasTrustedOwner)
+            if (hasTrustedOwner is true)
             {
                 return TrustStatus.Verified;
             }
@@ -38,7 +38,7 @@ public class TrustEvaluator : ITrustEvaluator
 
             if (idMatches.Length > 0)
             {
-                return idMatches.Any(p => p.Version == data.Version)
+                return idMatches.Any(p => p.Version == data.Version) is true
                     ? TrustStatus.TrustedPackage
                     : TrustStatus.VersionChanged;
             }
@@ -70,7 +70,7 @@ public class TrustEvaluator : ITrustEvaluator
             return TrustStatus.Untrusted;
         }
 
-        if (idMatches.Any(p => p.Version == version))
+        if (idMatches.Any(p => p.Version == version) is true)
         {
             return TrustStatus.TrustedPackage;
         }

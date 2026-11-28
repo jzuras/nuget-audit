@@ -35,7 +35,7 @@ public sealed class SecurityAdvisoryServiceTests : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        if (Directory.Exists(this.TempRoot))
+        if (Directory.Exists(this.TempRoot) is true)
         {
             Directory.Delete(this.TempRoot, recursive: true);
         }

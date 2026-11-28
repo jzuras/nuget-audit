@@ -132,7 +132,7 @@ internal static class PackageListFormatter
         {
             var uniqueOwners = verifiedUnknownOwner
                 .SelectMany(p => p.Owners)
-                .Where(o => !string.IsNullOrWhiteSpace(o))
+                .Where(o => string.IsNullOrWhiteSpace(o) is false)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(o => o, StringComparer.OrdinalIgnoreCase)
                 .ToArray();

@@ -31,7 +31,7 @@ public sealed class ProjectFileParserTests : IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (Directory.Exists(this.TempDir))
+        if (Directory.Exists(this.TempDir) is true)
         {
             Directory.Delete(this.TempDir, recursive: true);
         }

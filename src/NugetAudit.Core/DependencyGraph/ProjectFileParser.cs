@@ -50,7 +50,7 @@ public class ProjectFileParser : IProjectFileParser
             {
                 string? id = refElement.Attribute("Include")?.Value;
 
-                if (string.IsNullOrWhiteSpace(id))
+                if (string.IsNullOrWhiteSpace(id) is true)
                 {
                     continue;
                 }
@@ -60,7 +60,7 @@ public class ProjectFileParser : IProjectFileParser
                     ?? refElement.Element("Version")?.Value;
 
                 // CPM mode — no version on the reference; look up in Directory.Packages.props.
-                if (string.IsNullOrWhiteSpace(version))
+                if (string.IsNullOrWhiteSpace(version) is true)
                 {
                     cpmVersions ??= LoadCpmVersions(
                         Path.GetDirectoryName(csprojPath) ?? csprojPath);
@@ -68,14 +68,14 @@ public class ProjectFileParser : IProjectFileParser
                     cpmVersions.TryGetValue(id.ToLowerInvariant(), out version);
                 }
 
-                if (string.IsNullOrWhiteSpace(version))
+                if (string.IsNullOrWhiteSpace(version) is true)
                 {
                     continue;
                 }
 
                 string key = $"{id.ToLowerInvariant()}|{version}";
 
-                if (seen.Add(key))
+                if (seen.Add(key) is true)
                 {
                     results.Add(new PackageRef(id, version!, csprojPath));
                 }
@@ -106,7 +106,7 @@ public class ProjectFileParser : IProjectFileParser
             // Single TFM: <TargetFramework>net10.0</TargetFramework>
             string? single = doc.Descendants("TargetFramework").FirstOrDefault()?.Value?.Trim();
 
-            if (!string.IsNullOrWhiteSpace(single))
+            if (string.IsNullOrWhiteSpace(single) is false)
             {
                 return single;
             }
@@ -114,11 +114,11 @@ public class ProjectFileParser : IProjectFileParser
             // Multi-TFM: <TargetFrameworks>net10.0;net8.0</TargetFrameworks> — take the first.
             string? multi = doc.Descendants("TargetFrameworks").FirstOrDefault()?.Value?.Trim();
 
-            if (!string.IsNullOrWhiteSpace(multi))
+            if (string.IsNullOrWhiteSpace(multi) is false)
             {
                 string first = multi.Split(';')[0].Trim();
 
-                if (!string.IsNullOrWhiteSpace(first))
+                if (string.IsNullOrWhiteSpace(first) is false)
                 {
                     return first;
                 }
@@ -151,7 +151,7 @@ public class ProjectFileParser : IProjectFileParser
             // Single TFM: <TargetFramework>net10.0</TargetFramework>
             string? single = doc.Descendants("TargetFramework").FirstOrDefault()?.Value?.Trim();
 
-            if (!string.IsNullOrWhiteSpace(single) && seen.Add(single))
+            if (string.IsNullOrWhiteSpace(single) is false && seen.Add(single))
             {
                 results.Add(single);
             }
@@ -159,13 +159,13 @@ public class ProjectFileParser : IProjectFileParser
             // Multi-TFM: <TargetFrameworks>net10.0;net8.0</TargetFrameworks>
             string? multi = doc.Descendants("TargetFrameworks").FirstOrDefault()?.Value?.Trim();
 
-            if (!string.IsNullOrWhiteSpace(multi))
+            if (string.IsNullOrWhiteSpace(multi) is false)
             {
                 foreach (string part in multi.Split(';'))
                 {
                     string tfm = part.Trim();
 
-                    if (!string.IsNullOrWhiteSpace(tfm) && seen.Add(tfm))
+                    if (string.IsNullOrWhiteSpace(tfm) is false && seen.Add(tfm))
                     {
                         results.Add(tfm);
                     }
@@ -188,7 +188,7 @@ public class ProjectFileParser : IProjectFileParser
     {
         string fullPath = Path.GetFullPath(path);
 
-        if (File.Exists(fullPath))
+        if (File.Exists(fullPath) is true)
         {
             return Path.GetExtension(fullPath).ToLowerInvariant() switch
             {
@@ -199,7 +199,7 @@ public class ProjectFileParser : IProjectFileParser
             };
         }
 
-        if (Directory.Exists(fullPath))
+        if (Directory.Exists(fullPath) is true)
         {
             var slnx = Directory
                 .EnumerateFiles(fullPath, "*.slnx", SearchOption.TopDirectoryOnly)
@@ -245,7 +245,7 @@ public class ProjectFileParser : IProjectFileParser
 
         // A valid .sln file always contains at least one Project( entry; if it doesn't,
         // the file was not actually a solution file (e.g. it's a JSON or binary file).
-        if (!content.Contains("Project(\"", StringComparison.Ordinal))
+        if (content.Contains("Project(\"", StringComparison.Ordinal) is false)
         {
             throw new InvalidDataException(
                 $"'{slnPath}' does not appear to be a valid Visual Studio solution file.");
@@ -262,7 +262,7 @@ public class ProjectFileParser : IProjectFileParser
             string relPath = m.Groups[1].Value.Replace('/', Path.DirectorySeparatorChar);
             string fullPath = Path.GetFullPath(Path.Combine(slnDir, relPath));
 
-            if (File.Exists(fullPath))
+            if (File.Exists(fullPath) is true)
             {
                 result.Add(fullPath);
             }
@@ -288,12 +288,12 @@ public class ProjectFileParser : IProjectFileParser
         {
             string? relPath = projElement.Attribute("Path")?.Value;
 
-            if (string.IsNullOrWhiteSpace(relPath))
+            if (string.IsNullOrWhiteSpace(relPath) is true)
             {
                 continue;
             }
 
-            if (!relPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            if (relPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) is false)
             {
                 continue;
             }
@@ -302,7 +302,7 @@ public class ProjectFileParser : IProjectFileParser
             string normalized = relPath.Replace('/', Path.DirectorySeparatorChar);
             string fullPath = Path.GetFullPath(Path.Combine(slnxDir, normalized));
 
-            if (File.Exists(fullPath))
+            if (File.Exists(fullPath) is true)
             {
                 result.Add(fullPath);
             }
@@ -326,7 +326,7 @@ public class ProjectFileParser : IProjectFileParser
         {
             string propsPath = Path.Combine(current, "Directory.Packages.props");
 
-            if (File.Exists(propsPath))
+            if (File.Exists(propsPath) is true)
             {
                 try
                 {
@@ -338,7 +338,7 @@ public class ProjectFileParser : IProjectFileParser
                         string? id = element.Attribute("Include")?.Value;
                         string? version = element.Attribute("Version")?.Value;
 
-                        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(version))
+                        if (string.IsNullOrWhiteSpace(id) is false && string.IsNullOrWhiteSpace(version) is false)
                         {
                             map[id.ToLowerInvariant()] = version!;
                         }

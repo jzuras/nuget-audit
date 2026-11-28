@@ -32,7 +32,7 @@ internal static class CommandHelpers
         {
             string fullTrust = Path.GetFullPath(trustConfigPath.TrimEnd());
 
-            if (Directory.Exists(fullTrust))
+            if (Directory.Exists(fullTrust) is true)
             {
                 return Path.Combine(fullTrust, "TrustConfig.json");
             }
@@ -42,7 +42,7 @@ internal static class CommandHelpers
 
         string fullPath = Path.GetFullPath(path.TrimEnd());
 
-        if (File.Exists(fullPath))
+        if (File.Exists(fullPath) is true)
         {
             string dir = Path.GetDirectoryName(fullPath) ?? fullPath;
             return Path.Combine(dir, "TrustConfig.json");

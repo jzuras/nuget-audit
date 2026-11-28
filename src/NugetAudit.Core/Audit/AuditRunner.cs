@@ -76,12 +76,12 @@ public class AuditRunner : IAuditRunner
         // Solutions are skipped — checking every project would require parsing the solution file.
         string resolvedPath = DotnetListPackageRunner.ResolveProjectPath(options.Path);
 
-        if (resolvedPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+        if (resolvedPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) is true)
         {
             string projectDir = Path.GetDirectoryName(resolvedPath) ?? resolvedPath;
             string assetsFile = Path.Combine(projectDir, "obj", "project.assets.json");
 
-            if (!File.Exists(assetsFile))
+            if (File.Exists(assetsFile) is false)
             {
                 throw new InvalidOperationException(
                     $"Project '{Path.GetFileName(resolvedPath)}' has not been restored. Run 'dotnet restore' first.");

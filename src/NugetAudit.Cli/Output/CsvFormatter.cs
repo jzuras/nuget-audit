@@ -32,7 +32,7 @@ internal static class CsvFormatter
             string resolvedPath = Path.GetFullPath(outputFile);
             string? parentDir = Path.GetDirectoryName(resolvedPath);
 
-            if (parentDir is not null && !Directory.Exists(parentDir))
+            if (parentDir is not null && Directory.Exists(parentDir) is false)
             {
                 throw new DirectoryNotFoundException(
                     $"Output directory does not exist: {parentDir}");

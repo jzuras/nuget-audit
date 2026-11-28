@@ -30,7 +30,7 @@ public sealed class TrustPackageCommandTests : IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (Directory.Exists(this.TempDir))
+        if (Directory.Exists(this.TempDir) is true)
         {
             Directory.Delete(this.TempDir, recursive: true);
         }
@@ -201,6 +201,88 @@ public sealed class TrustPackageCommandTests : IDisposable
         Assert.Equal(2, config.TrustedPackages.Length);
         Assert.Equal("Other.Pkg", config.TrustedPackages[1].Id);
         Assert.Equal("3.0.0", config.TrustedPackages[1].Version);
+    }
+
+    #endregion
+
+    #region Add mode (--add, multiple versions of one id)
+
+    /// <summary>
+    /// With --add, a new version of an id that already has an entry is appended, so both versions
+    /// remain trusted (the dual-version pin case).
+    /// </summary>
+    [Fact]
+    public void RunTrustPackage_AddMode_AppendsSecondVersionOfSameId()
+    {
+        string configPath = this.WriteTempConfig("""
+            {
+              "trustedOwners": [],
+              "trustedPackages": [{ "id": "Foo.Bar", "version": "1.0.0" }],
+              "recentDaysThreshold": 14
+            }
+            """);
+
+        int exitCode = TrustPackageCommand.RunTrustPackage("Foo.Bar", "2.0.0", this.TempDir, null, add: true);
+
+        Assert.Equal(0, exitCode);
+
+        var config = new TrustConfigLoader().Load(configPath);
+        Assert.Equal(2, config.TrustedPackages.Length);
+        Assert.Contains(config.TrustedPackages, p => p.Id == "Foo.Bar" && p.Version == "1.0.0");
+        Assert.Contains(config.TrustedPackages, p => p.Id == "Foo.Bar" && p.Version == "2.0.0");
+    }
+
+    /// <summary>
+    /// With --add, re-adding an exact id+version that already exists is a no-op — no duplicate entry.
+    /// </summary>
+    [Fact]
+    public void RunTrustPackage_AddMode_ExactDuplicate_NoChange()
+    {
+        string configPath = this.WriteTempConfig("""
+            {
+              "trustedOwners": [],
+              "trustedPackages": [
+                { "id": "Foo.Bar", "version": "1.0.0" },
+                { "id": "Foo.Bar", "version": "2.0.0" }
+              ],
+              "recentDaysThreshold": 14
+            }
+            """);
+
+        int exitCode = TrustPackageCommand.RunTrustPackage("Foo.Bar", "2.0.0", this.TempDir, null, add: true);
+
+        Assert.Equal(0, exitCode);
+
+        var config = new TrustConfigLoader().Load(configPath);
+        Assert.Equal(2, config.TrustedPackages.Length);
+    }
+
+    /// <summary>
+    /// A default (non --add) update against an id that has several --add'd versions collapses them
+    /// to a single entry at the new version rather than leaving duplicate entries.
+    /// </summary>
+    [Fact]
+    public void RunTrustPackage_DefaultReplace_CollapsesMultipleVersionsOfSameId()
+    {
+        string configPath = this.WriteTempConfig("""
+            {
+              "trustedOwners": [],
+              "trustedPackages": [
+                { "id": "Foo.Bar", "version": "1.0.0" },
+                { "id": "Foo.Bar", "version": "2.0.0" }
+              ],
+              "recentDaysThreshold": 14
+            }
+            """);
+
+        int exitCode = TrustPackageCommand.RunTrustPackage("Foo.Bar", "3.0.0", this.TempDir, null);
+
+        Assert.Equal(0, exitCode);
+
+        var config = new TrustConfigLoader().Load(configPath);
+        Assert.Single(config.TrustedPackages);
+        Assert.Equal("Foo.Bar", config.TrustedPackages[0].Id);
+        Assert.Equal("3.0.0", config.TrustedPackages[0].Version);
     }
 
     #endregion

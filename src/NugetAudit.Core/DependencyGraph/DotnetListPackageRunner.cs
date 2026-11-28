@@ -63,7 +63,7 @@ public static class DotnetListPackageRunner
     {
         path = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-        if (!Directory.Exists(path))
+        if (Directory.Exists(path) is false)
         {
             return path;
         }
@@ -145,7 +145,7 @@ public static class DotnetListPackageRunner
     /// <returns>Concatenated problem text, or null if unavailable.</returns>
     private static string? ExtractProblemsText(string stdout)
     {
-        if (string.IsNullOrWhiteSpace(stdout))
+        if (string.IsNullOrWhiteSpace(stdout) is true)
         {
             return null;
         }
@@ -154,7 +154,7 @@ public static class DotnetListPackageRunner
         {
             using var doc = JsonDocument.Parse(stdout);
 
-            if (!doc.RootElement.TryGetProperty("problems", out var problems))
+            if (doc.RootElement.TryGetProperty("problems", out var problems) is false)
             {
                 return null;
             }
@@ -163,11 +163,11 @@ public static class DotnetListPackageRunner
 
             foreach (var problem in problems.EnumerateArray())
             {
-                if (problem.TryGetProperty("text", out var text))
+                if (problem.TryGetProperty("text", out var text) is true)
                 {
                     string? msg = text.GetString();
 
-                    if (!string.IsNullOrWhiteSpace(msg))
+                    if (string.IsNullOrWhiteSpace(msg) is false)
                     {
                         texts.Add(msg);
                     }
@@ -225,7 +225,7 @@ public static class DotnetListPackageRunner
                 {
                     string key = BuildKey(pkg.Id, pkg.ResolvedVersion);
 
-                    if (!packages.ContainsKey(key))
+                    if (packages.ContainsKey(key) is false)
                     {
                         packages[key] = new PackageListEntry(
                             pkg.Id, pkg.ResolvedVersion, DependencyType.Transitive);

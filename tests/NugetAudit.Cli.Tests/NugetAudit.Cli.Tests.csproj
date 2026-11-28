@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
     <!-- Force non-deprecated versions over what xunit/MTP transitively pull in -->
     <PackageReference Include="Microsoft.NETCore.Platforms" />
     <PackageReference Include="System.Diagnostics.DiagnosticSource" />

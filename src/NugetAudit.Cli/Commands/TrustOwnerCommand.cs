@@ -97,7 +97,7 @@ internal static class TrustOwnerCommand
             return 1;
         }
 
-        if (config.TrustedOwners.Any(o => string.Equals(o, owner, StringComparison.OrdinalIgnoreCase)))
+        if (config.TrustedOwners.Any(o => string.Equals(o, owner, StringComparison.OrdinalIgnoreCase)) is true)
         {
             AnsiConsole.MarkupLine($"[yellow]'{Markup.Escape(owner)}' is already in trustedOwners  -- no change made.[/]");
             return 0;

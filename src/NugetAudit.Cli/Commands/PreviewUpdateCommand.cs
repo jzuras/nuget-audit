@@ -155,15 +155,15 @@ internal static class PreviewUpdateCommand
 
         Console.WriteLine();
 
-        if (result.IsPartialResult)
+        if (result.IsPartialResult is true)
         {
             RenderPartialResult(result, packageId);
             return 1;
         }
 
-        if (result.IsApproximate)
+        if (result.IsApproximate is true)
         {
-            if (useFast)
+            if (useFast is true)
             {
                 AnsiConsole.MarkupLine("[yellow bold]WARNING: --fast uses an approximate BFS resolver that may not match dotnet restore.[/]");
                 AnsiConsole.MarkupLine("[yellow]  Results may differ from what actually gets installed.[/]");
@@ -179,18 +179,18 @@ internal static class PreviewUpdateCommand
             Console.WriteLine();
         }
 
-        if (!string.IsNullOrWhiteSpace(result.VersionNote))
+        if (string.IsNullOrWhiteSpace(result.VersionNote) is false)
         {
             AnsiConsole.MarkupLine($"[yellow]Note: {Markup.Escape(result.VersionNote)}[/]");
             Console.WriteLine();
         }
 
-        if (result.IsPrivateToPublicTransition)
+        if (result.IsPrivateToPublicTransition is true)
         {
             RenderPrivateToPublicWarning(result, packageId);
         }
 
-        string action = result.IsNewPackage ? "ADD" : "UPDATE";
+        string action = result.IsNewPackage is true ? "ADD" : "UPDATE";
         string? currentVersion = result.Changed
             .FirstOrDefault(c => string.Equals(c.Package.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
             ?.OldVersion;
@@ -199,7 +199,7 @@ internal static class PreviewUpdateCommand
             $"[cyan bold]Previewing {action}: {Markup.Escape(packageId)}{fromPart} → {Markup.Escape(result.ResolvedVersion)}[/]");
         Console.WriteLine();
 
-        if (!result.HasTrustConfig)
+        if (result.HasTrustConfig is false)
         {
             AnsiConsole.MarkupLine("[yellow bold]WARNING: No TrustConfig.json found.[/]");
             AnsiConsole.MarkupLine(
@@ -244,7 +244,7 @@ internal static class PreviewUpdateCommand
                 ?.TrustStatus
             ?? TrustStatus.Untrusted;
 
-        if (IsHighSeverityTransition(trust))
+        if (IsHighSeverityTransition(trust) is true)
         {
             AnsiConsole.MarkupLine(
                 $"[red bold]⛔ Supply chain alert:[/] [red]{Markup.Escape(packageId)} appeared on " +
@@ -286,7 +286,7 @@ internal static class PreviewUpdateCommand
                 break;
 
             default:
-                if (!string.IsNullOrWhiteSpace(result.PartialResultReason))
+                if (string.IsNullOrWhiteSpace(result.PartialResultReason) is false)
                 {
                     AnsiConsole.MarkupLine(
                         $"[yellow]  Reason: {Markup.Escape(result.PartialResultReason)}[/]");
@@ -334,7 +334,7 @@ internal static class PreviewUpdateCommand
         {
             foreach (var entry in result.Changed.OrderBy(e => e.Package.PackageId, StringComparer.OrdinalIgnoreCase))
             {
-                string color = CommandHelpers.NeedsReview.Contains(entry.Package.TrustStatus) ? "yellow" : "white";
+                string color = CommandHelpers.NeedsReview.Contains(entry.Package.TrustStatus) is true ? "yellow" : "white";
                 string trustLabel = TableRenderer.FormatTrustStatus(entry.Package.TrustStatus);
 
                 AnsiConsole.MarkupLine(

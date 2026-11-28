@@ -78,11 +78,11 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
 
             foreach (var element in packageSources.Elements())
             {
-                if (element.Name.LocalName.Equals("clear", StringComparison.OrdinalIgnoreCase))
+                if (element.Name.LocalName.Equals("clear", StringComparison.OrdinalIgnoreCase) is true)
                 {
                     sources.Clear();
                 }
-                else if (element.Name.LocalName.Equals("add", StringComparison.OrdinalIgnoreCase))
+                else if (element.Name.LocalName.Equals("add", StringComparison.OrdinalIgnoreCase) is true)
                 {
                     var key = element.Attribute("key")?.Value;
                     if (key is not null)
@@ -90,7 +90,7 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
                         sources.Add(key);
                     }
                 }
-                else if (element.Name.LocalName.Equals("remove", StringComparison.OrdinalIgnoreCase))
+                else if (element.Name.LocalName.Equals("remove", StringComparison.OrdinalIgnoreCase) is true)
                 {
                     var key = element.Attribute("key")?.Value;
                     if (key is not null)
@@ -126,14 +126,14 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
         // Check project files and Directory.Build.props for RestoreLockedMode=true.
         bool hasLockedMode = CheckRestoreLockedMode(dir);
 
-        if (!hasLockedMode)
+        if (hasLockedMode is false)
         {
             return LockFileStatus.LockFileNoEnforcement;
         }
 
         // RestoreLockedMode is enforced. Also check that a Directory.Build.targets with
         // a nuget-audit invocation exists — this is the VS pre-build enforcement layer.
-        return HasBuildTarget(dir) ? LockFileStatus.LockedAndEnforced : LockFileStatus.LockedEnforcedNoBuildTarget;
+        return HasBuildTarget(dir) is true ? LockFileStatus.LockedAndEnforced : LockFileStatus.LockedEnforcedNoBuildTarget;
     }
 
     /// <summary>
@@ -157,7 +157,7 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
         {
             string propsPath = Path.Combine(current, "Directory.Build.props");
 
-            if (File.Exists(propsPath) && !candidates.Contains(propsPath))
+            if (File.Exists(propsPath) is true && candidates.Contains(propsPath) is false)
             {
                 candidates.Add(propsPath);
                 break; // Stop at the first Directory.Build.props found, mirroring MSBuild walk-up behavior.
@@ -213,7 +213,7 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
         {
             string targetsPath = Path.Combine(current, "Directory.Build.targets");
 
-            if (File.Exists(targetsPath))
+            if (File.Exists(targetsPath) is true)
             {
                 return FileContainsNugetAudit(targetsPath);
             }
@@ -260,7 +260,7 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
         // ID is lowercased; version is NOT (matches NuGet cache layout exactly).
         string pkgPath = Path.Combine(cachePath, packageId.ToLowerInvariant(), version);
 
-        if (!Directory.Exists(pkgPath))
+        if (Directory.Exists(pkgPath) is false)
         {
             // Package not in local cache — cannot check.
             return null;
@@ -274,7 +274,7 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
         {
             string buildPath = Path.Combine(pkgPath, buildFolder);
 
-            if (!Directory.Exists(buildPath))
+            if (Directory.Exists(buildPath) is false)
             {
                 continue;
             }
@@ -293,7 +293,7 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
         // Analyzers: Roslyn analyzers loaded during compilation with full source access.
         string analyzersPath = Path.Combine(pkgPath, "analyzers");
 
-        if (Directory.Exists(analyzersPath))
+        if (Directory.Exists(analyzersPath) is true)
         {
             labels.Add("Alyzr");
         }
@@ -301,7 +301,7 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
         // Tools: executables present on disk (not auto-run, but available to scripts).
         string toolsPath = Path.Combine(pkgPath, "tools");
 
-        if (Directory.Exists(toolsPath))
+        if (Directory.Exists(toolsPath) is true)
         {
             labels.Add("Tools");
         }

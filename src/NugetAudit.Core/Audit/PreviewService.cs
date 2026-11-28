@@ -140,18 +140,18 @@ public class PreviewService : IPreviewService
         {
             string key = entry.Id.ToLowerInvariant();
 
-            if (!currentGraph.ContainsKey(key))
+            if (currentGraph.ContainsKey(key) is false)
             {
                 currentGraph[key] = new PackageEntry(entry.Id, entry.Version);
             }
         }
 
         string targetKey = opts.PackageId.ToLowerInvariant();
-        bool isNewPackage = !currentGraph.ContainsKey(targetKey);
+        bool isNewPackage = currentGraph.ContainsKey(targetKey) is false;
 
         // Version check: determine if the package is public or private, and resolve the
         // effective version (fallbackToLatest handles blank/invalid version).
-        string versionToCheck = string.IsNullOrWhiteSpace(opts.NewVersion) ? string.Empty : opts.NewVersion;
+        string versionToCheck = string.IsNullOrWhiteSpace(opts.NewVersion) is true ? string.Empty : opts.NewVersion;
 
         var versionCheck = await this.RegistrationClient.GetPackageMetadataAsync(
             opts.PackageId,
@@ -164,7 +164,7 @@ public class PreviewService : IPreviewService
         if (versionCheck.Outcome == RegistrationOutcome.PrivateFeed)
         {
             // Private feed: version must be specified explicitly.
-            if (string.IsNullOrWhiteSpace(opts.NewVersion))
+            if (string.IsNullOrWhiteSpace(opts.NewVersion) is true)
             {
                 return BuildPartialResult(
                     isNewPackage,
@@ -225,11 +225,11 @@ public class PreviewService : IPreviewService
         string publicResolvedVersion = versionCheck.Data.Version;
         string? versionNote = null;
 
-        if (string.IsNullOrWhiteSpace(opts.NewVersion))
+        if (string.IsNullOrWhiteSpace(opts.NewVersion) is true)
         {
             versionNote = $"No version specified; using latest available: {publicResolvedVersion}";
         }
-        else if (!string.Equals(opts.NewVersion, publicResolvedVersion, StringComparison.OrdinalIgnoreCase))
+        else if (string.Equals(opts.NewVersion, publicResolvedVersion, StringComparison.OrdinalIgnoreCase) is false)
         {
             versionNote = $"Version {opts.NewVersion} not found on nuget.org; using latest available: {publicResolvedVersion}";
         }
@@ -240,7 +240,7 @@ public class PreviewService : IPreviewService
         // (computed later) determines whether the warning is yellow (Verified) or red (Untrusted).
         bool isPrivateToPublicTransition = false;
 
-        if (!isNewPackage && currentGraph.TryGetValue(targetKey, out var currentEntry))
+        if (isNewPackage is false && currentGraph.TryGetValue(targetKey, out var currentEntry))
         {
             var currentCheck = await this.RegistrationClient.GetPackageMetadataAsync(
                 opts.PackageId,
@@ -258,7 +258,7 @@ public class PreviewService : IPreviewService
         List<string> pubRemoved;
         bool pubApproximate;
 
-        if (opts.UseFast)
+        if (opts.UseFast is true)
         {
             // Fast (BFS) mode: approximate resolution via NuGet Registration API.
             (pubAdded, pubChanged, pubRemoved, _) = await this.RunDeltaBfsAsync(
@@ -345,7 +345,7 @@ public class PreviewService : IPreviewService
         List<PackageEntry> allPackages;
         bool isApproximate;
 
-        if (opts.UseFast)
+        if (opts.UseFast is true)
         {
             // Fast (BFS) mode: resolve via NuGet Registration API without running dotnet restore.
             // Results are approximate — NuGet minimum-version selection on the real graph may differ.
@@ -377,7 +377,7 @@ public class PreviewService : IPreviewService
 
         foreach (var entry in allPackages)
         {
-            var depType = directIds.Contains(entry.Id)
+            var depType = directIds.Contains(entry.Id) is true
                 ? DependencyType.Direct
                 : DependencyType.Transitive;
 
@@ -471,7 +471,7 @@ public class PreviewService : IPreviewService
             var item = queue.Dequeue();
             string fetchKey = $"{item.Id.ToLowerInvariant()}|{item.Version}";
 
-            if (!fetched.Add(fetchKey))
+            if (fetched.Add(fetchKey) is false)
             {
                 continue;
             }
@@ -506,7 +506,7 @@ public class PreviewService : IPreviewService
                 string depKey = dep.Id.ToLowerInvariant();
 
                 // Skip packages already in the working graph — prune existing branches.
-                if (workingGraph.ContainsKey(depKey))
+                if (workingGraph.ContainsKey(depKey) is true)
                 {
                     continue;
                 }
@@ -533,9 +533,9 @@ public class PreviewService : IPreviewService
 
         foreach (var kv in workingGraph)
         {
-            if (currentGraph.TryGetValue(kv.Key, out var existing))
+            if (currentGraph.TryGetValue(kv.Key, out var existing) is true)
             {
-                if (!string.Equals(existing.Version, kv.Value.Version, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(existing.Version, kv.Value.Version, StringComparison.OrdinalIgnoreCase) is false)
                 {
                     changed.Add((kv.Value, existing.Version));
                 }
@@ -581,7 +581,7 @@ public class PreviewService : IPreviewService
             // Range expressions (CPM wildcards, "[1.0, 2.0)", etc.) go through the resolver.
             string resolvedVersion;
 
-            if (NuGetVersion.TryParse(seed.Version.Trim(), out var exactVersion))
+            if (NuGetVersion.TryParse(seed.Version.Trim(), out var exactVersion) is true)
             {
                 resolvedVersion = exactVersion.ToNormalizedString();
             }
@@ -606,7 +606,7 @@ public class PreviewService : IPreviewService
             var item = queue.Dequeue();
             string fetchKey = $"{item.Id.ToLowerInvariant()}|{item.Version}";
 
-            if (!fetched.Add(fetchKey))
+            if (fetched.Add(fetchKey) is false)
             {
                 continue;
             }
@@ -623,7 +623,7 @@ public class PreviewService : IPreviewService
             {
                 string depKey = dep.Id.ToLowerInvariant();
 
-                if (workingGraph.ContainsKey(depKey))
+                if (workingGraph.ContainsKey(depKey) is true)
                 {
                     continue;
                 }
@@ -689,7 +689,7 @@ public class PreviewService : IPreviewService
             await ExecuteDotnetRestoreAsync(csprojPath, tempPkgDir, nugetConfigPath, ct);
 
             string assetsFile = Path.Combine(tempProjectDir, "obj", "project.assets.json");
-            var packages = File.Exists(assetsFile)
+            var packages = File.Exists(assetsFile) is true
                 ? ReadPackagesFromAssetsFile(assetsFile).ToList()
                 : [];
 
@@ -750,7 +750,7 @@ public class PreviewService : IPreviewService
             await ExecuteDotnetRestoreAsync(csprojPath, tempPkgDir, nugetConfigPath, ct);
 
             string assetsFile = Path.Combine(tempProjectDir, "obj", "project.assets.json");
-            var newGraphPackages = File.Exists(assetsFile)
+            var newGraphPackages = File.Exists(assetsFile) is true
                 ? ReadPackagesFromAssetsFile(assetsFile)
                 : (IReadOnlyList<PackageEntry>)[];
 
@@ -765,7 +765,7 @@ public class PreviewService : IPreviewService
             // Ensure the target package is recorded even if not in libraries (unlikely).
             string targetKeyLower = packageId.ToLowerInvariant();
 
-            if (!newGraph.ContainsKey(targetKeyLower))
+            if (newGraph.ContainsKey(targetKeyLower) is false)
             {
                 newGraph[targetKeyLower] = new PackageEntry(packageId, newVersion);
             }
@@ -776,9 +776,9 @@ public class PreviewService : IPreviewService
 
             foreach (var kv in newGraph)
             {
-                if (currentGraph.TryGetValue(kv.Key, out var existing))
+                if (currentGraph.TryGetValue(kv.Key, out var existing) is true)
                 {
-                    if (!string.Equals(existing.Version, kv.Value.Version, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(existing.Version, kv.Value.Version, StringComparison.OrdinalIgnoreCase) is false)
                     {
                         changed.Add((kv.Value, existing.Version));
                     }
@@ -858,7 +858,7 @@ public class PreviewService : IPreviewService
             // NU1101: package not found on any configured source — common when a private feed
             // is missing from NuGet.config or credentials are absent. Rewrite to a clean message
             // that does not expose the internal temp project path.
-            if (detail.Contains("NU1101", StringComparison.Ordinal))
+            if (detail.Contains("NU1101", StringComparison.Ordinal) is true)
             {
                 var missing = System.Text.RegularExpressions.Regex
                     .Matches(detail, @"NU1101: Unable to find package (.+?)\. No packages")
@@ -885,13 +885,13 @@ public class PreviewService : IPreviewService
             {
                 var idMatch = System.Text.RegularExpressions.Regex
                     .Match(detail, @"NU1102: Unable to find package (.+?) with version");
-                string pkgId = idMatch.Success ? idMatch.Groups[1].Value.Trim() : string.Empty;
+                string pkgId = idMatch.Success is true ? idMatch.Groups[1].Value.Trim() : string.Empty;
 
                 // Extract the minimum version from "(>= X.Y.Z)" — this is the exact version
                 // requested; NuGet displays exact PackageReference versions as ">= X.Y.Z".
                 var versionMatch = System.Text.RegularExpressions.Regex
                     .Match(detail, @"with version \(>= (.+?)\)");
-                string targetVersion = versionMatch.Success ? versionMatch.Groups[1].Value.Trim() : string.Empty;
+                string targetVersion = versionMatch.Success is true ? versionMatch.Groups[1].Value.Trim() : string.Empty;
 
                 var restrictedSources = System.Text.RegularExpressions.Regex
                     .Matches(detail, @"Found \d+ version\(s\) in (.+?) \[")
@@ -905,8 +905,8 @@ public class PreviewService : IPreviewService
                 // Only show the PSM message if the specific requested version actually exists on
                 // nuget.org — otherwise the version genuinely doesn't exist anywhere and the
                 // generic restore error is more accurate.
-                if (!string.IsNullOrEmpty(pkgId)
-                    && !string.IsNullOrEmpty(targetVersion)
+                if (string.IsNullOrEmpty(pkgId) is false
+                    && string.IsNullOrEmpty(targetVersion) is false
                     && await IsVersionOnNuGetOrgAsync(pkgId, targetVersion, ct))
                 {
                     throw new InvalidOperationException(
@@ -932,7 +932,7 @@ public class PreviewService : IPreviewService
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(assetsFilePath));
 
-        if (!doc.RootElement.TryGetProperty("libraries", out var libraries))
+        if (doc.RootElement.TryGetProperty("libraries", out var libraries) is false)
         {
             return [];
         }
@@ -942,8 +942,8 @@ public class PreviewService : IPreviewService
         foreach (var lib in libraries.EnumerateObject())
         {
             // Skip project references — only NuGet packages matter.
-            if (!lib.Value.TryGetProperty("type", out var typeEl)
-                || !string.Equals(typeEl.GetString(), "package", StringComparison.OrdinalIgnoreCase))
+            if (lib.Value.TryGetProperty("type", out var typeEl) is false
+                || string.Equals(typeEl.GetString(), "package", StringComparison.OrdinalIgnoreCase) is false)
             {
                 continue;
             }
@@ -960,7 +960,7 @@ public class PreviewService : IPreviewService
             string id = lib.Name[..slash];
             string version = lib.Name[(slash + 1)..];
 
-            if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(version))
+            if (string.IsNullOrEmpty(id) is false && string.IsNullOrEmpty(version) is false)
             {
                 result.Add(new PackageEntry(id, version));
             }
@@ -1042,7 +1042,7 @@ public class PreviewService : IPreviewService
     {
         try
         {
-            if (Directory.Exists(path))
+            if (Directory.Exists(path) is true)
             {
                 Directory.Delete(path, recursive: true);
             }
@@ -1070,7 +1070,7 @@ public class PreviewService : IPreviewService
                               $"{Uri.EscapeDataString(packageId.ToLowerInvariant())}/index.json");
             using var response = await NuGetOrgHttpClient.GetAsync(url, ct);
 
-            if (!response.IsSuccessStatusCode)
+            if (response.IsSuccessStatusCode is false)
             {
                 return false;
             }
@@ -1078,7 +1078,7 @@ public class PreviewService : IPreviewService
             string json = await response.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(json);
 
-            if (!doc.RootElement.TryGetProperty("versions", out var versions))
+            if (doc.RootElement.TryGetProperty("versions", out var versions) is false)
             {
                 return false;
             }
@@ -1102,11 +1102,11 @@ public class PreviewService : IPreviewService
     /// <returns>Absolute path to the nearest NuGet.Config, or <c>null</c>.</returns>
     private static string? FindNearestNuGetConfig(string projectPath)
     {
-        string? dir = File.Exists(projectPath)
+        string? dir = File.Exists(projectPath) is true
             ? Path.GetDirectoryName(projectPath)
-            : Directory.Exists(projectPath) ? projectPath : null;
+            : Directory.Exists(projectPath) is true ? projectPath : null;
 
-        while (!string.IsNullOrEmpty(dir))
+        while (string.IsNullOrEmpty(dir) is false)
         {
             var matches = Directory.GetFiles(
                 dir,
@@ -1161,7 +1161,7 @@ public class PreviewService : IPreviewService
 
         foreach (var entry in added)
         {
-            var depType = string.Equals(entry.Id, rootPackageId, StringComparison.OrdinalIgnoreCase)
+            var depType = string.Equals(entry.Id, rootPackageId, StringComparison.OrdinalIgnoreCase) is true
                 ? DependencyType.Direct
                 : DependencyType.Transitive;
 
@@ -1238,7 +1238,7 @@ public class PreviewService : IPreviewService
     private static List<PackageListEntry> ReadFromLockFiles(string path)
     {
         string fullPath = Path.GetFullPath(path);
-        string searchDir = Directory.Exists(fullPath)
+        string searchDir = Directory.Exists(fullPath) is true
             ? fullPath
             : Path.GetDirectoryName(fullPath) ?? fullPath;
 
@@ -1254,7 +1254,7 @@ public class PreviewService : IPreviewService
                 string json = File.ReadAllText(lockFile);
                 using var doc = JsonDocument.Parse(json);
 
-                if (!doc.RootElement.TryGetProperty("dependencies", out var deps))
+                if (doc.RootElement.TryGetProperty("dependencies", out var deps) is false)
                 {
                     continue;
                 }
@@ -1266,8 +1266,8 @@ public class PreviewService : IPreviewService
                     {
                         string id = pkg.Name;
 
-                        if (!pkg.Value.TryGetProperty("type", out var typeEl)
-                            || !pkg.Value.TryGetProperty("resolved", out var resolvedEl))
+                        if (pkg.Value.TryGetProperty("type", out var typeEl) is false
+                            || pkg.Value.TryGetProperty("resolved", out var resolvedEl) is false)
                         {
                             continue;
                         }
@@ -1275,13 +1275,13 @@ public class PreviewService : IPreviewService
                         string type = typeEl.GetString() ?? string.Empty;
                         string version = resolvedEl.GetString() ?? string.Empty;
 
-                        if (string.IsNullOrWhiteSpace(version))
+                        if (string.IsNullOrWhiteSpace(version) is true)
                         {
                             continue;
                         }
 
                         // Skip project references — only NuGet packages matter.
-                        if (string.Equals(type, "Project", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(type, "Project", StringComparison.OrdinalIgnoreCase) is true)
                         {
                             continue;
                         }
@@ -1291,11 +1291,11 @@ public class PreviewService : IPreviewService
 
                         string key = id.ToLowerInvariant();
 
-                        if (isDirect)
+                        if (isDirect is true)
                         {
                             direct[key] = new PackageListEntry(id, version, DependencyType.Direct);
                         }
-                        else if (!direct.ContainsKey(key))
+                        else if (direct.ContainsKey(key) is false)
                         {
                             transitive[key] = new PackageListEntry(id, version, DependencyType.Transitive);
                         }
@@ -1313,7 +1313,7 @@ public class PreviewService : IPreviewService
 
         foreach (var (key, entry) in transitive)
         {
-            if (!direct.ContainsKey(key))
+            if (direct.ContainsKey(key) is false)
             {
                 result.Add(entry);
             }

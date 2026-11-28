@@ -38,7 +38,7 @@ internal static class PreviewOutputHelpers
                 string dayLabel = days == 0 ? "today" : days == 1 ? "1 day ago" : $"{days} days ago";
                 string pubDate = pkg.Published!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 string trustLabel = TableRenderer.FormatTrustStatus(pkg.TrustStatus);
-                string color = CommandHelpers.NeedsReview.Contains(pkg.TrustStatus) ? "red" : "yellow";
+                string color = CommandHelpers.NeedsReview.Contains(pkg.TrustStatus) is true ? "red" : "yellow";
 
                 AnsiConsole.MarkupLine(
                     $"[{color}]  {Markup.Escape(pkg.PackageId)} {Markup.Escape(pkg.Version)}  published {pubDate} ({dayLabel})  [[{Markup.Escape(trustLabel)}]][/]");

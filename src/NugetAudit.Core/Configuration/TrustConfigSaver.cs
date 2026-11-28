@@ -35,7 +35,7 @@ public class TrustConfigSaver : ITrustConfigSaver
 
         string? directory = Path.GetDirectoryName(path);
 
-        if (directory is not null && !Directory.Exists(directory))
+        if (directory is not null && Directory.Exists(directory) is false)
         {
             Directory.CreateDirectory(directory);
         }

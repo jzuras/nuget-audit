@@ -148,7 +148,7 @@ internal static class PreviewRestoreCommand
             }
         }
 
-        if (result.IsApproximate)
+        if (result.IsApproximate is true)
         {
             AnsiConsole.MarkupLine("[yellow bold]WARNING: --fast uses an approximate BFS resolver that may not match dotnet restore.[/]");
             AnsiConsole.MarkupLine("[yellow]  Results may differ from what actually gets installed.[/]");
@@ -156,7 +156,7 @@ internal static class PreviewRestoreCommand
             Console.WriteLine();
         }
 
-        if (!result.HasTrustConfig)
+        if (result.HasTrustConfig is false)
         {
             AnsiConsole.MarkupLine("[yellow bold]WARNING: No TrustConfig.json found.[/]");
             AnsiConsole.MarkupLine(
@@ -257,7 +257,7 @@ internal static class PreviewRestoreCommand
             Console.WriteLine();
         }
 
-        if (result.IsApproximate)
+        if (result.IsApproximate is true)
         {
             AnsiConsole.MarkupLine(
                 "[yellow]This is an approximate result (--fast mode).[/]");

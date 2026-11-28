@@ -16,17 +16,17 @@ internal static class TrustConfigPathResolver
     /// <returns>The absolute path to TrustConfig.json.</returns>
     internal static string Resolve(string targetPath, string? trustConfigPath)
     {
-        if (!string.IsNullOrWhiteSpace(trustConfigPath))
+        if (string.IsNullOrWhiteSpace(trustConfigPath) is false)
         {
             string full = Path.GetFullPath(trustConfigPath)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            return Directory.Exists(full)
+            return Directory.Exists(full) is true
                 ? Path.Combine(full, "TrustConfig.json")
                 : full;
         }
 
         string fullPath = Path.GetFullPath(targetPath);
-        string dir = File.Exists(fullPath)
+        string dir = File.Exists(fullPath) is true
             ? Path.GetDirectoryName(fullPath) ?? fullPath
             : fullPath;
 

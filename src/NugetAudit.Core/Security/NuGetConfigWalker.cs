@@ -19,7 +19,7 @@ internal static class NuGetConfigWalker
         {
             string configPath = Path.Combine(current, "NuGet.Config");
 
-            if (File.Exists(configPath))
+            if (File.Exists(configPath) is true)
             {
                 yield return configPath;
             }
@@ -36,7 +36,7 @@ internal static class NuGetConfigWalker
 
         string globalConfig = NuGetConfigLocator.GetGlobalNuGetConfigPath();
 
-        if (File.Exists(globalConfig))
+        if (File.Exists(globalConfig) is true)
         {
             yield return globalConfig;
         }
@@ -51,7 +51,7 @@ internal static class NuGetConfigWalker
     internal static string GetDirectory(string path)
     {
         string fullPath = Path.GetFullPath(path);
-        return File.Exists(fullPath)
+        return File.Exists(fullPath) is true
             ? Path.GetDirectoryName(fullPath) ?? fullPath
             : fullPath;
     }

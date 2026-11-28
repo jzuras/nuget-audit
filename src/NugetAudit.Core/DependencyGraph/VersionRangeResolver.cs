@@ -46,7 +46,7 @@ public class VersionRangeResolver : IVersionRangeResolver
         }
 
         // Use NuGet.Versioning for accurate range parsing.
-        if (VersionRange.TryParse(rangeExpression, out var range))
+        if (VersionRange.TryParse(rangeExpression, out var range) is true)
         {
             // Exact version: [1.0.0] — both bounds are present, inclusive, and equal.
             if (range.HasLowerBound && range.HasUpperBound
@@ -92,7 +92,7 @@ public class VersionRangeResolver : IVersionRangeResolver
         // Fallback: strip all range notation and treat remaining as a raw version string.
         string stripped = Regex.Replace(rangeExpression, @"[\[\]()\s,<>=]", "").Trim();
         return new VersionResolutionResult(
-            string.IsNullOrWhiteSpace(stripped) ? "0.0.0" : stripped,
+            string.IsNullOrWhiteSpace(stripped) is true ? "0.0.0" : stripped,
             IsApproximate: true);
     }
 }

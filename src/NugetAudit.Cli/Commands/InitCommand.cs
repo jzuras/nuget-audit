@@ -103,7 +103,7 @@ internal static class InitCommand
         bool wroteTargets = false;
 
         // TrustConfig.json
-        if (File.Exists(configPath) && !force)
+        if (File.Exists(configPath) && force is false)
         {
             AnsiConsole.MarkupLine("[grey]TrustConfig.json already exists  -- skipped (use --force to overwrite).[/]");
         }
@@ -123,7 +123,7 @@ internal static class InitCommand
         }
 
         // Directory.Build.targets
-        if (File.Exists(targetsPath) && !force)
+        if (File.Exists(targetsPath) && force is false)
         {
             AnsiConsole.MarkupLine("[grey]Directory.Build.targets already exists  -- skipped (use --force to overwrite).[/]");
         }
@@ -142,14 +142,14 @@ internal static class InitCommand
             }
         }
 
-        if (!wroteConfig && !wroteTargets)
+        if (wroteConfig is false && wroteTargets is false)
         {
             return 0;
         }
 
         Console.WriteLine();
 
-        if (wroteConfig)
+        if (wroteConfig is true)
         {
             AnsiConsole.MarkupLine("[white]Default trusted owners:[/]");
 
@@ -170,7 +170,7 @@ internal static class InitCommand
 
         int step = 1;
 
-        if (wroteConfig)
+        if (wroteConfig is true)
         {
             AnsiConsole.MarkupLine($"[white]  {step++}. Edit TrustConfig.json  -- add your organization's trusted nuget.org account names,[/]");
             AnsiConsole.MarkupLine("[grey]       then populate trusted packages:[/]");
@@ -220,7 +220,7 @@ internal static class InitCommand
     {
         string? directory = Path.GetDirectoryName(targetsPath);
 
-        if (directory is not null && !Directory.Exists(directory))
+        if (directory is not null && Directory.Exists(directory) is false)
         {
             Directory.CreateDirectory(directory);
         }
@@ -240,13 +240,13 @@ internal static class InitCommand
         string fullPath = Path.GetFullPath(path);
 
         // If an existing file is given (e.g. a .sln or .slnx), use its containing directory.
-        if (File.Exists(fullPath))
+        if (File.Exists(fullPath) is true)
         {
             return Path.GetDirectoryName(fullPath) ?? fullPath;
         }
 
         // If it looks like a .json path, use its containing directory.
-        if (string.Equals(Path.GetExtension(fullPath), ".json", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(Path.GetExtension(fullPath), ".json", StringComparison.OrdinalIgnoreCase) is true)
         {
             return Path.GetDirectoryName(fullPath) ?? fullPath;
         }
