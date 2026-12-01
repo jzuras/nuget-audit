@@ -9,7 +9,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>nuget-audit</ToolCommandName>
     <PackageId>nuget-audit</PackageId>
-    <Version>1.0.11</Version>
+    <Version>1.0.12</Version>
     <Authors>Jim Zuras</Authors>
     <Copyright>Copyright (c) James Zuras 2026</Copyright>
     <Description>Audits NuGet package trust by verifying nuget.org prefix reservation and surfacing publisher trust signals: newly published versions, deprecations, vulnerabilities, and executable content. A single CI gate for zero-trust dependency management.</Description>
@@ -18,7 +18,7 @@
     <RepositoryUrl>https://github.com/jzuras/nuget-audit</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>nuget security audit trust vulnerability</PackageTags>
-    <PackageReleaseNotes>New: trust-package --add trusts multiple versions of the same package at once. Fix: explain lock-files now prints a valid dotnet restore command (-p:Configuration=Release).</PackageReleaseNotes>
+    <PackageReleaseNotes>New: the package now bundles a Claude Agent Skill (skills/nuget-audit/SKILL.md) that drives the zero-trust workflow; run "nuget-audit explain skill" for install steps.</PackageReleaseNotes>
     <PackageIcon>icon.png</PackageIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -27,6 +27,8 @@
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\icon.png" Pack="true" PackagePath="\" />
+    <!-- Bundled Claude Agent Skill (see the Microsoft "Delivering skills in NuGet packages" convention). -->
+    <None Include="..\..\skills\nuget-audit\SKILL.md" Pack="true" PackagePath="skills\nuget-audit\" />
   </ItemGroup>
 
   <ItemGroup>

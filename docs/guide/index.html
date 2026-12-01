@@ -120,6 +120,7 @@
         <li><a href="#package-list">--package-list output</a></li>
         <li class="section-label">Setup</li>
         <li><a href="#building-trust">Building trust lists</a></li>
+        <li><a href="#skill">Claude Agent Skill</a></li>
         <li class="section-label">Use cases</li>
         <li><a href="#policy-enforcement">Policy enforcement</a></li>
         <li><a href="#compliance-export">Compliance export</a></li>
@@ -326,7 +327,7 @@ Run nuget-audit audit for full details.</code></pre>
     <pre><code>nuget-audit guide</code></pre>
 
     <h2 id="explain-cmd">nuget-audit explain</h2>
-    <p>Show an in-depth explanation of a security concept, with context for the zero-trust workflow. Advisory messages reference the relevant topic directly — e.g. a missing lock file advisory says <code>Run nuget-audit explain lock-files for setup steps</code>.</p>
+    <p>Show an explanation of a security concept, with context for the zero-trust workflow. Advisory messages reference the relevant topic directly — e.g. a missing lock file advisory says <code>Run nuget-audit explain lock-files for setup steps</code>.</p>
     <pre><code>nuget-audit explain &lt;topic&gt;</code></pre>
     <table>
       <thead><tr><th>Topic</th><th>Description</th></tr></thead>
@@ -334,6 +335,7 @@ Run nuget-audit audit for full details.</code></pre>
         <tr><td><code>lock-files</code></td><td>Lock file setup and enforcement — <code>RestorePackagesWithLockFile</code> to generate lock files, <code>RestoreLockedMode</code> to enforce them; why deterministic restores are foundational to the zero-trust workflow</td></tr>
         <tr><td><code>psm</code></td><td>Package Source Mapping and dependency confusion — how PSM prevents NuGet from resolving packages from unintended feeds</td></tr>
         <tr><td><code>exec-content</code></td><td>Executable content in NuGet packages — why MSBuild targets and Roslyn analyzers expand the trust surface beyond the package library itself</td></tr>
+        <tr><td><code>skill</code></td><td>The Claude Agent Skill bundled inside the package and how to install it — see <a href="#skill">Claude Agent Skill</a></td></tr>
       </tbody>
     </table>
     <p>Omit the topic to list all available topics: <code>nuget-audit explain</code></p>
@@ -552,6 +554,38 @@ nuget-audit audit --format json --output "audit-2026-01-05.json" --path .</code>
       before the next build. Build is the more common execution trigger in practice.
     </p>
 
+    <h2 id="skill">Claude Agent Skill</h2>
+    <p>
+      The NuGet package bundles a
+      <a href="https://agentskills.io/specification">Claude Agent Skill</a> that drives the full
+      zero-trust workflow. Once installed into a skills folder, Claude Code (and other skill-aware
+      agents) can run <code>init</code>, package review, interactive trust decisions, and advisories
+      for you.
+    </p>
+    <p>The skill ships inside the installed package at:</p>
+    <pre><code>&lt;nuget-cache&gt;/nuget-audit/&lt;version&gt;/skills/nuget-audit/SKILL.md</code></pre>
+    <p>
+      where <code>&lt;nuget-cache&gt;</code> is <code>~/.nuget/packages</code> (macOS/Linux) or
+      <code>%USERPROFILE%\.nuget\packages</code> (Windows).
+    </p>
+    <h3>Install it (manual copy)</h3>
+    <p>
+      Copy the <code>skills/nuget-audit</code> folder from the cache to a skills directory. Just like
+      the tool itself, you can install it globally or per-project:
+    </p>
+    <table>
+      <thead><tr><th>Scope</th><th>Location</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr><td>Global</td><td><code>~/.claude/skills/nuget-audit/</code></td><td>Available to all your projects</td></tr>
+        <tr><td>Project</td><td><code>&lt;repo&gt;/.claude/skills/nuget-audit/</code></td><td>Committed with the repo</td></tr>
+      </tbody>
+    </table>
+    <h3>Install it (if you have <code>dotnet-package-skills</code>)</h3>
+    <p>From the solution directory, run:</p>
+    <pre><code>dotnet-package-skills install</code></pre>
+    <p>This copies bundled skills from restored packages into the repo's skills folder for you.</p>
+    <p>Run <code>nuget-audit explain skill</code> for these same instructions from the command line.</p>
+
     <h2 id="related">Related tools</h2>
     <p>Pair <code>nuget-audit</code> with:</p>
     <ul>
@@ -561,6 +595,7 @@ nuget-audit audit --format json --output "audit-2026-01-05.json" --path .</code>
       <li><strong>NuGet package signing</strong> (<code>&lt;trustedSigners&gt;</code>) — cryptographic publisher verification; signatures break if a new owner signs with a different key. Note: the same mechanism also breaks when a publisher <strong>legitimately rotates its own certificate</strong>, so pinned fingerprints need manual updates — e.g. Microsoft's author-cert rotation requires adding the new fingerprint (<code>dotnet nuget trust author Microsoft &lt;fingerprint&gt; --algorithm SHA256</code>) or installs fail with NU3034. This is a property of trusted-signer config you manage yourself; nuget-audit does not enforce signer trust or emit NU3034.</li>
       <li><strong><code>dotnet list package --vulnerable</code></strong> — severity levels and advisory URLs for known CVEs</li>
       <li><strong><code>dotnet nuget why</code></strong> — traces dependency chains for transitive packages</li>
+      <li><strong><code>dotnet-inspect</code></strong> — deep inspection of a single package or binary (metadata, API surface, dependency graph, vulnerabilities, package signature, SourceLink). Its <code>package -S Signals</code> / <code>-S @Audit</code> views are explicitly <em>evidence, not a safety certification</em> — the natural drill-down when <code>nuget-audit</code> flags a package and you want to examine it before deciding.</li>
     </ul>
 
   </div><!-- .content -->

@@ -455,6 +455,15 @@ dotnet restore
 # Gate 2: audit fails if any packages need review
 nuget-audit audit --check --path .</code></pre>
 
+  <h3>Let Claude run it for you</h3>
+  <p>
+    The NuGet package bundles a <strong>Claude Agent Skill</strong> that drives the whole
+    workflow — Claude Code (and other skill-aware agents) can run <code>init</code>, package
+    review, trust decisions, and advisories for you. See
+    <a href="guide/#skill">installing the Claude Agent Skill</a>, or run
+    <code>nuget-audit explain skill</code>.
+  </p>
+
   <div class="callout" style="margin-top:1.5rem">
     <strong>New to the zero-trust approach?</strong>
     <p>

@@ -188,6 +188,10 @@ internal static class InitCommand
         AnsiConsole.MarkupLine($"[grey]       Run [bold]nuget-audit explain lock-files[/] for setup steps.[/]");
 
         Console.WriteLine();
+        AnsiConsole.MarkupLine("[grey]Tip: this package bundles a Claude Agent Skill that can run this workflow for you.[/]");
+        AnsiConsole.MarkupLine("[grey]     Run [bold]nuget-audit explain skill[/] for install instructions.[/]");
+
+        Console.WriteLine();
 
         return 0;
     }

@@ -42,6 +42,17 @@ public class ExplainCommandTests
         Assert.Equal(0, exitCode);
     }
 
+    /// <summary>
+    /// skill topic returns exit code 0.
+    /// </summary>
+    [Fact]
+    public void RunExplain_Skill_ReturnsZero()
+    {
+        int exitCode = ExplainCommand.RunExplain("skill");
+
+        Assert.Equal(0, exitCode);
+    }
+
     #endregion
 
     #region Case insensitivity
@@ -75,6 +86,17 @@ public class ExplainCommandTests
     public void RunExplain_ExecContentMixedCase_ReturnsZero()
     {
         int exitCode = ExplainCommand.RunExplain("Exec-Content");
+
+        Assert.Equal(0, exitCode);
+    }
+
+    /// <summary>
+    /// Topic matching is case-insensitive — mixed case skill resolves to the correct handler.
+    /// </summary>
+    [Fact]
+    public void RunExplain_SkillMixedCase_ReturnsZero()
+    {
+        int exitCode = ExplainCommand.RunExplain("Skill");
 
         Assert.Equal(0, exitCode);
     }

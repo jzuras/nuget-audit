@@ -22,7 +22,7 @@ internal static class ExplainCommand
             Arity = ArgumentArity.ZeroOrOne
         };
 
-        var command = new Command("explain", "Show an in-depth explanation of a security concept used by this tool.")
+        var command = new Command("explain", "Show an explanation of a security concept used by this tool.")
         {
             topicArgument
         };
@@ -52,6 +52,7 @@ internal static class ExplainCommand
             "lock-files"   => ExplainLockFiles(),
             "psm"          => ExplainPsm(),
             "exec-content" => ExplainExecContent(),
+            "skill"        => ExplainSkill(),
             null or ""     => ShowTopicList(),
             _              => ShowUnknownTopic(topic)
         };
@@ -72,6 +73,7 @@ internal static class ExplainCommand
         AnsiConsole.MarkupLine("[white]  lock-files[/]    [grey]Lock file enforcement and RestoreLockedMode[/]");
         AnsiConsole.MarkupLine("[white]  psm[/]           [grey]Package Source Mapping and dependency confusion[/]");
         AnsiConsole.MarkupLine("[white]  exec-content[/]  [grey]Executable content in NuGet packages[/]");
+        AnsiConsole.MarkupLine("[white]  skill[/]         [grey]Claude Agent Skill bundled in the package and how to install it[/]");
         Console.WriteLine();
         AnsiConsole.MarkupLine("[grey]Usage: [bold]nuget-audit explain <topic>[/][/]");
         Console.WriteLine();
@@ -206,6 +208,40 @@ internal static class ExplainCommand
         AnsiConsole.MarkupLine("[grey]  code execution during your build. Treat these packages with extra care:[/]");
         AnsiConsole.MarkupLine("[grey]  verify the trust status, confirm the publisher, and consider whether the[/]");
         AnsiConsole.MarkupLine("[grey]  package is truly necessary.[/]");
+        Console.WriteLine();
+        AnsiConsole.MarkupLine("[grey]Full zero-trust workflow: [white]https://jzuras.github.io/nuget-audit[/][/]");
+        Console.WriteLine();
+        return 0;
+    }
+
+    /// <summary>
+    /// Explains the Claude Agent Skill bundled inside the nuget-audit package and how to install it.
+    /// </summary>
+    private static int ExplainSkill()
+    {
+        Console.WriteLine();
+        AnsiConsole.MarkupLine("[cyan bold]Bundled Claude Agent Skill[/]");
+        Console.WriteLine();
+        AnsiConsole.MarkupLine("[white]What it is:[/]");
+        AnsiConsole.MarkupLine("[grey]  The nuget-audit package bundles a Claude Agent Skill that drives this tool's[/]");
+        AnsiConsole.MarkupLine("[grey]  zero-trust workflow. Once it is installed into a skills folder, Claude Code[/]");
+        AnsiConsole.MarkupLine("[grey]  (and other skill-aware agents) can run the full workflow for you  -- init,[/]");
+        AnsiConsole.MarkupLine("[grey]  package review, interactive trust decisions, and advisories.[/]");
+        Console.WriteLine();
+        AnsiConsole.MarkupLine("[white]Where it lives:[/]");
+        AnsiConsole.MarkupLine("[grey]  Inside the installed package, under:[/]");
+        AnsiConsole.MarkupLine("[grey]    <nuget-cache>/nuget-audit/<version>/skills/nuget-audit/SKILL.md[/]");
+        AnsiConsole.MarkupLine("[grey]  The cache is ~/.nuget/packages (macOS/Linux) or %USERPROFILE%\\.nuget\\packages (Windows).[/]");
+        Console.WriteLine();
+        AnsiConsole.MarkupLine("[white]Install it (manual copy):[/]");
+        AnsiConsole.MarkupLine("[grey]  Copy the skills/nuget-audit folder from the cache to a skills directory. Like[/]");
+        AnsiConsole.MarkupLine("[grey]  the tool itself, you can install it globally or per-project:[/]");
+        AnsiConsole.MarkupLine("[grey]    Global:   ~/.claude/skills/nuget-audit/     (available to all your projects)[/]");
+        AnsiConsole.MarkupLine("[grey]    Project:  <repo>/.claude/skills/nuget-audit/ (committed with the repo)[/]");
+        Console.WriteLine();
+        AnsiConsole.MarkupLine("[white]Install it (if you have dotnet-package-skills):[/]");
+        AnsiConsole.MarkupLine("[grey]  From the solution directory, run [bold white]dotnet-package-skills install[/]  -- it copies[/]");
+        AnsiConsole.MarkupLine("[grey]  bundled skills from restored packages into the repo's skills folder for you.[/]");
         Console.WriteLine();
         AnsiConsole.MarkupLine("[grey]Full zero-trust workflow: [white]https://jzuras.github.io/nuget-audit[/][/]");
         Console.WriteLine();

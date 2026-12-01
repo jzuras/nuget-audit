@@ -346,7 +346,7 @@ nuget-audit guide
 nuget-audit init --path <dir> [--force]          # Create TrustConfig.json + Directory.Build.targets
 nuget-audit trust-owner <owner> --path .         # Add owner to trusted list
 nuget-audit trust-package <id> <ver> --path .    # Pin a package/version
-nuget-audit explain <topic>                      # In-depth explanation of a security concept (lock-files, psm, exec-content)
+nuget-audit explain <topic>                      # Explanation of a security concept (lock-files, psm, exec-content) or the bundled skill (skill)
 ```
 
 ---
@@ -507,6 +507,41 @@ When reviewing flagged packages:
 
 ---
 
+## Claude Agent Skill
+
+The NuGet package bundles a [Claude Agent Skill](https://agentskills.io/specification)
+that drives the full zero-trust workflow. Once installed into a skills folder, Claude Code
+(and other skill-aware agents) can run `init`, package review, interactive trust decisions,
+and advisories for you.
+
+The skill ships inside the installed package at:
+
+```
+<nuget-cache>/nuget-audit/<version>/skills/nuget-audit/SKILL.md
+```
+
+where `<nuget-cache>` is `~/.nuget/packages` (macOS/Linux) or `%USERPROFILE%\.nuget\packages` (Windows).
+
+**Install it (manual copy).** Copy the `skills/nuget-audit` folder from the cache to a skills
+directory. Just like the tool itself, you can install it globally or per-project:
+
+| Scope | Location | Notes |
+|---|---|---|
+| Global | `~/.claude/skills/nuget-audit/` | Available to all your projects |
+| Project | `<repo>/.claude/skills/nuget-audit/` | Committed with the repo |
+
+**Install it (if you have `dotnet-package-skills`).** From the solution directory, run:
+
+```bash
+dotnet-package-skills install
+```
+
+This copies bundled skills from restored packages into the repo's skills folder for you.
+
+> Run `nuget-audit explain skill` for these same instructions from the command line.
+
+---
+
 ## Related Tools
 
 Pair `nuget-audit` with:
@@ -517,6 +552,7 @@ Pair `nuget-audit` with:
 - **NuGet package signing** (`<trustedSigners>`) — cryptographic publisher verification; signatures break if a new owner signs with a different key, providing ownership-transfer detection beyond the recency window. Note: the same mechanism also breaks when a publisher **legitimately rotates its own certificate**, so pinned fingerprints need manual updates — e.g. Microsoft's author-cert rotation requires adding the new fingerprint (`dotnet nuget trust author Microsoft <fingerprint> --algorithm SHA256`) or installs fail with NU3034. This is a property of trusted-signer config you manage yourself; nuget-audit does not enforce signer trust or emit NU3034.
 - **`dotnet list package --vulnerable`** — severity levels and advisory URLs for known CVEs
 - **`dotnet nuget why`** — dependency chains for transitive packages
+- **`dotnet-inspect`** — deep inspection of a single package or binary (metadata, API surface, dependency graph, vulnerabilities, package signature, SourceLink). Its `package -S Signals` / `-S @Audit` views are explicitly *evidence, not a safety certification* — the natural drill-down when `nuget-audit` flags a package and you want to examine it before deciding.
 
 ---
 

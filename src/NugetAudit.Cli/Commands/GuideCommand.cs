@@ -45,6 +45,9 @@ internal static class GuideCommand
         AnsiConsole.MarkupLine("[grey]     (clone with git CLI, not VS  -- VS restores automatically):[/]");
         AnsiConsole.MarkupLine("[white]     [bold]nuget-audit preview-restore --path <dir>[/][/]");
         Console.WriteLine();
+        AnsiConsole.MarkupLine("[grey]Claude Agent Skill: this tool is bundled as a skill that can run the workflow for you.[/]");
+        AnsiConsole.MarkupLine("[grey]  Run [bold]nuget-audit explain skill[/] for install instructions.[/]");
+        Console.WriteLine();
         AnsiConsole.MarkupLine("[grey]Run [bold]nuget-audit <command> --help[/] for all options.[/]");
         AnsiConsole.MarkupLine("[grey]Full documentation: https://jzuras.github.io/nuget-audit/guide/[/]");
         Console.WriteLine();
