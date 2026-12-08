@@ -223,12 +223,12 @@
         packages that would install without ever entering the one phase where package code can run.
       </p>
       <p style="margin-top:0.6rem">
-        The output flags the version change, the recent-publish warning, and whether the new version —
-        or anything new it drags in — ships executable content at all: an MSBuild target, a Roslyn
-        analyzer, a tool. (That last signal is informational — plenty of legitimate packages ship
-        analyzers — but on a freshly published version from an unexpected source it is exactly the
-        thing to stop and look at.) The red flags are right there, before anything is trusted, cached,
-        or built. The malicious bytes never land on the machine, and nothing ever executes.
+          The output flags the version change, the recent-publish warning, and whether the new version —
+          or anything new it drags in — ships executable content at all: an MSBuild target, a Roslyn
+          analyzer, a tool. (That last signal is informational — plenty of legitimate packages ship
+          analyzers — but on a freshly published version from an unexpected source it is exactly the
+          thing to stop and look at.) The red flags are right there, before anything is trusted, cached,
+          or built. The malicious bytes never land in your real package cache, and nothing ever executes.
       </p>
     </div>
 
