@@ -92,6 +92,7 @@
     <li><a href="../guide/">User Guide</a></li>
     <li><a href="../dependabot/">Dependabot</a></li>
     <li><a href="../policy/">Policy Guide</a></li>
+    <li><a href="../case-study/">Case Study</a></li>
     <li><a href="https://www.nuget.org/packages/nuget-audit" class="nav-cta">Install</a></li>
   </ul>
 </nav>
@@ -115,6 +116,7 @@
         <li><a href="#new-projects">New projects</a></li>
         <li><a href="#trust-arrays">Setting up trust</a></li>
         <li><a href="#adding-packages">Adding &amp; updating packages</a></li>
+        <li><a href="#build-failed">When a build fails on a gate</a></li>
         <li><a href="#cloning">Cloning an existing project</a></li>
         <li><a href="#pulling">Pulling a teammate's change</a></li>
         <li class="section-label">Enforcement</li>
@@ -301,7 +303,8 @@ git commit -m "Lock NuGet graph and add audit enforcement"</code></pre>
       <p>
         VS Package Manager restores immediately on package selection, bypassing the
         preview step. Edit <code>.csproj</code> or <code>Directory.Packages.props</code>
-        by hand, then run <code>dotnet restore --force-evaluate</code> manually.
+        by hand, then follow the preview-first steps below &mdash; preview the change, and
+        only run <code>dotnet restore --force-evaluate</code> once the preview is clean.
       </p>
     </div>
 
@@ -337,6 +340,96 @@ git commit -m "Update SomePackage to 2.0.0"</code></pre>
         for early warning before lock file changes are committed.
         Use <code>--fast</code> for a quicker approximate result if speed matters more than
         exact accuracy.
+      </p>
+    </div>
+
+    <h2 id="build-failed">When a build fails on a gate</h2>
+    <p>
+      The workflow above assumes you <em>chose</em> to update a package. In practice the trigger
+      is often the reverse: a build suddenly fails because a package reference changed — by you, by
+      a pull, or by the VS NuGet Package Manager restoring the moment you selected a new version —
+      and one of the two enforcement gates caught it. What you do next depends on
+      <strong>which gate failed</strong>, so read the error first.
+    </p>
+
+    <h3>Gate A &mdash; <code>dotnet restore</code> failed (NU1004, lock mismatch)</h3>
+    <p>
+      The package reference changed but <code>packages.lock.json</code> was not regenerated, so
+      <code>RestoreLockedMode=true</code> blocked the restore. There is <strong>no audit verdict
+      yet</strong> &mdash; the new version was never resolved into a graph &mdash; so there is
+      nothing for <code>nuget-audit audit</code> to report about it. Preview first, then regenerate
+      the lock file deliberately:
+    </p>
+    <pre><code># 1. Preview the change into a temp dir — nothing touches your real cache
+nuget-audit preview-update &lt;ChangedPackage&gt; --version &lt;NewVersion&gt; --path .
+
+# 2. Only if the preview is clean, regenerate the lock file deliberately
+dotnet restore --force-evaluate
+
+# 3. Audit the resolved graph to confirm it matches the preview
+nuget-audit audit --path .</code></pre>
+
+    <h3>Gate B &mdash; the pre-build audit gate failed (trust check)</h3>
+    <p>
+      Restore already succeeded with the new version (the lock file was regenerated &mdash; e.g. you
+      or a teammate ran <code>--force-evaluate</code>, or the project does not enforce locked mode),
+      and the pre-build sentinel's <code>nuget-audit audit --check</code> failed because a package
+      now needs review. Here you <em>do</em> have a verdict &mdash; run the full audit to read it:
+    </p>
+    <pre><code>nuget-audit audit --path .</code></pre>
+    <p>
+      The usual verdict in this case is <code>VersionChanged</code>: a package you previously
+      trusted is now at a version you have not reviewed.
+    </p>
+
+    <div class="callout danger">
+      <strong>Do not just add the new version to TrustConfig.json to make the build pass.</strong>
+      <p>
+        A <code>VersionChanged</code> flag is the system working as intended &mdash; it is asking you
+        to review the new version, not to rubber-stamp it. Trusting it blindly to clear a red build
+        defeats the entire point of the lock file and the audit gate. Preview the change first,
+        exactly as you would for an intentional update:
+      </p>
+    </div>
+    <pre><code># Re-resolve the changed package in isolation and inspect the full impact
+nuget-audit preview-update &lt;ChangedPackage&gt; --version &lt;NewVersion&gt; --path .
+
+# Only if the preview is clean: trust the new version, then re-audit to confirm
+nuget-audit trust-package &lt;ChangedPackage&gt; &lt;NewVersion&gt; --path .
+nuget-audit audit --path .</code></pre>
+
+    <p>
+      If the bump was not one you intended at all, revert the package reference (and
+      <code>packages.lock.json</code>) rather than trusting anything &mdash; an unexpected
+      <code>VersionChanged</code> is precisely the signal this workflow exists to surface. See the
+      <a href="#adding-packages">VS NuGet Package Manager caution</a> above for how these unintended
+      bumps happen in the first place.
+    </p>
+
+    <div class="callout">
+      <strong>Why a failed build is not your safety net.</strong>
+      <p>
+        The build failing is a backstop, not the guardrail. NuGet has no install-time script hook;
+        a package's only build-time execution surface is the MSBuild <code>.props</code>/<code>.targets</code>
+        it ships, and those run during <em>build</em> &mdash; never during <code>restore</code>, which
+        evaluates the project with package imports excluded. A failed restore (Gate A) or a failed
+        pre-build check (Gate B) stops the invocation before that build-phase execution happens, so no
+        package code runs. But the real guardrail is the preview step, which resolves and inspects the
+        change into a throwaway temp cache <em>before</em> anything is trusted or built &mdash; it does
+        not rely on a build failing at the right moment.
+      </p>
+      <p style="margin-top:0.6rem">
+        And a stopped build is not a clean machine. The pre-build check (Gate B) only runs
+        <em>after</em> restore has already succeeded, so the new package is already extracted into your
+        real global cache (<code>~/.nuget/packages</code>). No code ran, but the bytes are present &mdash;
+        and any later build that <em>resolves to that version</em>, in this project or any other
+        unprotected one on the machine, will import them. A project pinned to a different version is
+        unaffected (the cache is per-version), but after a Gate B failure on a package you do not intend
+        to keep, purge it rather than only reverting the reference &mdash; delete the version folder, or
+        run <code>dotnet nuget locals global-packages --clear</code>. A Gate A failure differs by cause:
+        a signature/trust rejection under <code>&lt;trustedSigners&gt;</code> aborts <em>before</em> the
+        package is extracted to the cache, so nothing lands; a <code>RestoreLockedMode</code> lock
+        mismatch can abort <em>after</em> the download, so treat it like Gate B.
       </p>
     </div>
 
@@ -398,10 +491,12 @@ nuget-audit audit --path .
     <p>
       <strong>The one gap:</strong> there is no pre-restore review window on your local
       machine — packages download before the audit runs at build time. This is mitigated
-      by the lock file: what downloads is constrained to exactly the locked versions. The
-      recently published flag in the <code>--check</code> output will surface any package
-      within the detection window, giving you the opportunity to raise a concern before
-      the code is built.
+      by the lock file: what downloads is constrained to exactly the locked versions. And
+      the recency gate turns that into a hard stop: <code>--check</code> <strong>fails</strong>
+      on any package published within <code>recentDaysThreshold</code> days until you
+      explicitly accept it, so a freshly published version blocks the build before the code
+      is built — you review it with <code>preview-update</code> and accept it with
+      <code>trust-recent</code> (or wait out the window).
     </p>
 
     <h2 id="lock-file">The lock file and RestoreLockedMode</h2>
@@ -474,12 +569,31 @@ following command: dotnet restore --force-evaluate</code></pre>
     </p>
     <pre><code>nuget-audit init --path .</code></pre>
     <p>
-      The target runs <code>nuget-audit audit --check</code> before each build whenever
-      the lock file has changed, using a sentinel file (<code>.nuget-audit-ok</code>) to
-      skip builds where the lock file is unchanged. Add <code>.nuget-audit-ok</code> to
-      <code>.gitignore</code> — it is machine-local state. CI does not use the sentinel;
-      it always audits unconditionally.
+      For each project, the target runs <code>nuget-audit audit --check --msbuild</code> on that
+      project's own dependency closure, whenever the project's lock file or the shared
+      <code>TrustConfig.json</code> has changed since the last clean audit. A per-project sentinel
+      file (<code>.nuget-audit-ok</code>) skips projects whose inputs are unchanged. Add
+      <code>.nuget-audit-ok</code> to <code>.gitignore</code> — it is machine-local state. CI does
+      not use the sentinel; it always audits unconditionally.
     </p>
+    <p>
+      The target hooks <code>BeforeBuild</code>, so a finding stops the build <em>before the
+      offending project compiles</em> — no assembly is produced. <code>--msbuild</code> makes each
+      finding a canonical build error (<code>NA0001</code>) in the Visual Studio error list, naming
+      the project that pulls the flagged package, so the failure is actionable rather than a generic
+      "command exited" message.
+    </p>
+    <div class="callout danger">
+      <strong>Upgrading from an older gate?</strong>
+      <p>
+        Gates generated before this version hooked <code>BeforeTargets="Build"</code>, which runs
+        <em>after</em> compilation and does not stop the offending project from building.
+        <code>nuget-audit audit</code> now flags this and <code>--check</code> fails; re-run
+        <code>nuget-audit init --force-targets</code> to regenerate the preventive (<code>BeforeBuild</code>)
+        gate. <code>--force-targets</code> rewrites only <code>Directory.Build.targets</code> and leaves
+        your <code>TrustConfig.json</code> untouched.
+      </p>
+    </div>
     <p>
       <code>nuget-audit</code> warns — and <code>--check</code> exits 1 — if
       <code>RestoreLockedMode=true</code> is set but this target is not present at the
@@ -487,11 +601,36 @@ following command: dotnet restore --force-evaluate</code></pre>
     </p>
     <h4>Multi-project solutions</h4>
     <p>
-      <code>Directory.Build.targets</code> evaluates per project. Each project has its own
-      <code>packages.lock.json</code>; the sentinel file lives at the solution root. The
-      first project whose lock file is newer than the sentinel triggers one audit for the
-      whole solution and updates the sentinel. Subsequent projects in the same build skip it.
+      <code>Directory.Build.targets</code> at the solution root is inherited by every project.
+      Each project audits its <em>own</em> closure against its own <code>packages.lock.json</code>,
+      with its own sentinel — so a finding names the project that actually pulls the package, and a
+      single-project rebuild only re-audits that project. Clean projects cache their sentinel and are
+      skipped on the next build.
     </p>
+    <div class="callout">
+      <strong>Opt-in: one audit per build (whole solution)</strong>
+      <p>
+        To run a single whole-solution audit instead of per-project, point <code>_AuditPath</code> at
+        the solution root (<code>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory).'))</code>)
+        and use one root sentinel. This is faster (one invocation per build) but on a multi-project
+        solution the findings are <strong>duplicated across and attributed to arbitrary projects</strong>,
+        since the whole-solution audit runs in each project. Prefer the per-project default unless you
+        are auditing a single-project solution.
+      </p>
+    </div>
+    <div class="callout">
+      <strong>Opt-in: force a fresh audit on every clean/rebuild</strong>
+      <p>
+        By default the sentinel lives beside each project (<code>$(MSBuildProjectDirectory)</code>) and
+        survives <code>clean</code>, so an audit re-runs only when the lock file or
+        <code>TrustConfig.json</code> changes. To re-audit on every rebuild instead, move the sentinel
+        into <code>obj</code> —
+        <code>&lt;_SentinelFile&gt;$(IntermediateOutputPath).nuget-audit-ok&lt;/_SentinelFile&gt;</code>
+        — which <code>clean</code> wipes. Trade-off: every rebuild re-audits (extra network calls), and
+        the per-configuration/per-framework <code>obj</code> path means a separate sentinel per build
+        flavor.
+      </p>
+    </div>
     <h4>Prerequisites</h4>
     <ul>
       <li><code>RestoreLockedMode=true</code> in <code>Directory.Build.props</code></li>
@@ -549,7 +688,7 @@ nuget-audit audit --check --path .    # fails with exit 1 if any packages need r
         <tr>
           <td>Git pull with teammate's package change</td>
           <td>No pre-restore review window locally</td>
-          <td>Lock file constrains restore to locked versions; sentinel triggers audit before next build; recently published flag surfaces packages within the detection window</td>
+          <td>Lock file constrains restore to locked versions; sentinel triggers audit before next build; the recency gate <strong>fails the build</strong> on any package within the detection window until it is accepted with <code>trust-recent</code></td>
         </tr>
         <tr>
           <td>Preview accuracy (<code>--fast</code>)</td>

@@ -89,6 +89,7 @@
     <li><a href="../guide/" style="color:#fff">User Guide</a></li>
     <li><a href="../dependabot/">Dependabot</a></li>
     <li><a href="../policy/">Policy Guide</a></li>
+    <li><a href="../case-study/">Case Study</a></li>
     <li><a href="https://www.nuget.org/packages/nuget-audit" class="nav-cta">Install</a></li>
   </ul>
 </nav>
@@ -112,6 +113,7 @@
         <li><a href="#init">init</a></li>
         <li><a href="#trust-owner">trust-owner</a></li>
         <li><a href="#trust-package">trust-package</a></li>
+        <li><a href="#trust-recent">trust-recent</a></li>
         <li><a href="#guide-cmd">guide</a></li>
         <li><a href="#explain-cmd">explain</a></li>
         <li class="section-label">Output</li>
@@ -153,18 +155,20 @@
     </table>
 
     <h3>--check output</h3>
-    <pre><code>Packages needing trust review: 2
-Deprecated packages:           0
-Packages with vulnerabilities: 1
+    <pre><code>Packages needing trust review:   2
+Deprecated packages:             0
+Packages with vulnerabilities:   1
+Recently published (unaccepted): 0
 
 Security advisory: No packages.lock.json found — lock file enforcement is missing.
 
 Run nuget-audit audit for full details.</code></pre>
     <p>Exits with code 0 when all counts are zero and no advisory conditions are present.
-    Exits with code 1 if any count is non-zero or if any of the following advisory conditions
-    are detected: missing <code>packages.lock.json</code>, <code>RestoreLockedMode</code> not set,
-    no <code>Directory.Build.targets</code> with a <code>nuget-audit</code> invocation, or
-    Package Source Mapping not configured.</p>
+    Exits with code 1 if any count is non-zero — including an unaccepted recently-published
+    package (the recency gate; accept it with <code>trust-recent</code>) — or if any of the
+    following advisory conditions are detected: missing <code>packages.lock.json</code>,
+    <code>RestoreLockedMode</code> not set, no <code>Directory.Build.targets</code> with a
+    <code>nuget-audit</code> invocation, or Package Source Mapping not configured.</p>
 
     <h2 id="preview-update">nuget-audit preview-update</h2>
     <p>
@@ -283,17 +287,18 @@ Run nuget-audit audit for full details.</code></pre>
 
     <h2 id="init">nuget-audit init</h2>
     <p>Create <code>TrustConfig.json</code> and <code>Directory.Build.targets</code> to set up a project for the zero-trust workflow.</p>
-    <pre><code>nuget-audit init [--path &lt;dir&gt;] [--force]</code></pre>
+    <pre><code>nuget-audit init [--path &lt;dir&gt;] [--force-targets] [--force-trust-config]</code></pre>
     <table>
       <thead><tr><th>Option</th><th>Default</th><th>Description</th></tr></thead>
       <tbody>
         <tr><td><code>--path</code></td><td><code>.</code></td><td>Directory in which to create the files. Accepts a directory, <code>.sln</code>/<code>.slnx</code> file, or explicit <code>.json</code> path — the containing directory is used in all cases.</td></tr>
-        <tr><td><code>--force</code></td><td>—</td><td>Overwrite existing files. Without <code>--force</code>, existing files are skipped silently.</td></tr>
+        <tr><td><code>--force-targets</code></td><td>—</td><td>Overwrite an existing <code>Directory.Build.targets</code>. Regenerates the pre-build gate without touching <code>TrustConfig.json</code>. Use this to upgrade an older gate.</td></tr>
+        <tr><td><code>--force-trust-config</code></td><td>—</td><td>Overwrite an existing <code>TrustConfig.json</code>, resetting trusted owners/packages to defaults. Does not touch <code>Directory.Build.targets</code>.</td></tr>
       </tbody>
     </table>
     <p>
       <code>TrustConfig.json</code> is created with the default trusted owners (<code>Microsoft</code>, <code>dotnetfoundation</code>, <code>aspnet</code>) and a placeholder entry in <code>trustedPackages</code>.
-      <code>Directory.Build.targets</code> adds a pre-build MSBuild target that runs <code>nuget-audit audit --check</code> automatically before each Visual Studio build whenever the lock file has changed.
+      <code>Directory.Build.targets</code> adds a per-project pre-build MSBuild target that runs <code>nuget-audit audit --check --msbuild</code> on each project's own closure whenever its lock file or <code>TrustConfig.json</code> has changed. It hooks <code>BeforeBuild</code>, so a finding stops the build before the offending project compiles, and surfaces findings as <code>NA0001</code> errors in the Visual Studio error list.
       Add <code>.nuget-audit-ok</code> to <code>.gitignore</code> — it is a machine-local sentinel file created by the target.
     </p>
     <p>Running <code>init</code> again on a project that already has one file creates the missing file without touching the existing one.</p>
@@ -320,6 +325,39 @@ Run nuget-audit audit for full details.</code></pre>
       trusted at the same time — useful when different projects legitimately pin different versions.
       A plain <code>trust-package</code> run (without <code>--add</code>) against an id that already
       has several trusted versions collapses them back to the single new version.
+    </p>
+
+    <h2 id="trust-recent">nuget-audit trust-recent</h2>
+    <p>
+      Accept a specific recently-published package version so it passes the recency gate, or
+      <code>--clean</code> acknowledgments that are no longer needed. The recency gate fails the
+      audit for any version published within <code>recentDaysThreshold</code> days, even from a
+      trusted publisher — this is how you accept one after reviewing it.
+    </p>
+    <pre><code>nuget-audit trust-recent &lt;id&gt; --version &lt;version&gt; --note "why" [--path &lt;dir&gt;] [--trust-config &lt;path&gt;]
+nuget-audit trust-recent --clean [--path &lt;dir&gt;] [--trust-config &lt;path&gt;]</code></pre>
+    <table>
+      <thead><tr><th>Option</th><th>Default</th><th>Description</th></tr></thead>
+      <tbody>
+        <tr><td><code>&lt;id&gt;</code></td><td>—</td><td>The package identifier to accept. Omit when using <code>--clean</code>.</td></tr>
+        <tr><td><code>--version</code></td><td>—</td><td>The specific version to accept. Required unless using <code>--clean</code>.</td></tr>
+        <tr><td><code>--note</code></td><td>—</td><td><strong>Required.</strong> A short note explaining why this recent version was reviewed and accepted. Recorded in <code>TrustConfig.json</code> as an audit trail.</td></tr>
+        <tr><td><code>--path</code></td><td><code>.</code></td><td>Path to the solution, project, or directory containing <code>TrustConfig.json</code>.</td></tr>
+        <tr><td><code>--trust-config</code></td><td>—</td><td>Path to <code>TrustConfig.json</code>, or a directory containing it. Defaults to the solution directory.</td></tr>
+        <tr><td><code>--clean</code></td><td>—</td><td>Remove acknowledgments that are no longer needed (versions aged past the window, or no longer referenced in the solution). Dangling entries — accepted for recency but the package is still untrusted — are flagged, not removed.</td></tr>
+      </tbody>
+    </table>
+    <p>
+      Accepting a version is <strong>network-backed</strong>: the tool evaluates the package against
+      nuget.org, then always writes a <code>trustedRecent</code> acknowledgment and — only when the
+      package is not already trusted (by owner or package) — also adds a <code>trustedPackages</code>
+      entry, so the version passes both the recency and trust gates in one step. The acknowledgment is
+      version-pinned, so it self-expires once that version ages past the window. If the version turns
+      out not to be within the recency window, the tool warns but still records the acknowledgment.
+    </p>
+    <p>
+      <code>--clean</code> runs an audit to classify each acknowledgment and prunes the stale ones,
+      reporting what it removed. It is safe to run periodically to keep <code>trustedRecent</code> tidy.
     </p>
 
     <h2 id="guide-cmd">nuget-audit guide</h2>
@@ -504,6 +542,9 @@ nuget-audit audit --format json --output "audit-2026-01-05.json" --path .</code>
   "trustedPackages": [
     { "id": "SomePackage", "version": "2.0.0" }
   ],
+  "trustedRecent": [
+    { "id": "SomePackage", "version": "2.0.0", "acknowledgedOn": "2026-12-04", "note": "reviewed release notes + diff" }
+  ],
   "recentDaysThreshold": 14
 }</code></pre>
     <table>
@@ -519,7 +560,11 @@ nuget-audit audit --format json --output "audit-2026-01-05.json" --path .</code>
         </tr>
         <tr>
           <td><code>recentDaysThreshold</code></td>
-          <td>Versions published within this many days are flagged as higher supply chain risk regardless of trust status. Default: 14. Adjust to your organization's risk tolerance — 14 days covers most attacks; 30 days covers nearly all. In audit output, a <em>Recently published</em> section lists any packages within the window; changing this value widens or narrows that section.</td>
+          <td>Versions published within this many days <strong>fail the audit</strong> (the recency gate) regardless of trust status. Default: 14. Adjust to your organization's risk tolerance — 14 days covers most attacks; 30 days covers nearly all. A within-window version stays blocked until it ages out or you accept it with <code>trust-recent</code> (recorded in <code>trustedRecent</code>). In audit output, a <em>Recently published</em> section lists packages within the window, split into those still needing acceptance and those already accepted.</td>
+        </tr>
+        <tr>
+          <td><code>trustedRecent</code></td>
+          <td>Explicit acceptances of recently-published versions that passed review — each <code>{ id, version, acknowledgedOn, note }</code>. An entry lets its exact version clear the recency gate; because it is version-pinned, it self-expires in effect once that version ages past the window. Managed by <code>trust-recent</code> (add) and <code>trust-recent --clean</code> (prune stale entries) — you normally don't hand-edit it.</td>
         </tr>
       </tbody>
     </table>
@@ -544,14 +589,17 @@ nuget-audit audit --format json --output "audit-2026-01-05.json" --path .</code>
 
     <h3>What dotnet restore can execute</h3>
     <p>
-      <code>dotnet restore</code> does not run arbitrary package code, but can run MSBuild
-      targets hooked into the <code>Restore</code> target by packages already in the
-      evaluated graph. A newly downloaded package cannot affect the same restore that
-      fetched it — but its targets can run on the next restore or build.
+      <code>dotnet restore</code> does not run a referenced package's code — and unlike
+      npm/pip, NuGet has no install-time script hook at all. A package's only build-time
+      execution surface is the MSBuild <code>.props</code>/<code>.targets</code> it ships,
+      and those run during <strong>build</strong>, never during <code>restore</code>: the
+      restore evaluation excludes package imports, so a referenced package cannot hook the
+      <code>Restore</code> target — no package target runs during any restore.
     </p>
     <p>
       This is why the recommended workflow is: preview → restore → audit immediately,
-      before the next build. Build is the more common execution trigger in practice.
+      before the next build. Build is the execution trigger, so the audit must land
+      before it.
     </p>
 
     <h2 id="skill">Claude Agent Skill</h2>

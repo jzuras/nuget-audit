@@ -7,20 +7,25 @@ namespace NugetAudit.Core.Models;
 /// <param name="PsmStatus">Whether Package Source Mapping is configured for the solution.</param>
 /// <param name="LockFileStatus">The lock file enforcement status for the solution.</param>
 /// <param name="TotalProjects">Total number of projects found in the solution.</param>
+/// <param name="TrustedRecent">The recency acknowledgments loaded from TrustConfig.json; used to render the acknowledgment health report (aged-out / orphaned / dangling entries).</param>
 /// <param name="HasTrustConfig">True when a TrustConfig.json file was found and loaded; false when running with an empty configuration.</param>
 /// <param name="RecentDaysThreshold">Number of days used to flag recently published packages as higher supply chain risk.</param>
+/// <param name="HasNonPreventiveBuildTarget">True when a Directory.Build.targets pre-build gate exists but hooks the non-preventive <c>BeforeTargets="Build"</c> (runs after compilation); advises regenerating the gate via <c>init</c>.</param>
 public record AuditResult(
     PackageInfo[] Packages,
     PackageSourceMappingStatus PsmStatus,
     LockFileStatus LockFileStatus,
     int TotalProjects,
+    TrustedRecentEntry[] TrustedRecent,
     bool HasTrustConfig = true,
-    int RecentDaysThreshold = 14
+    int RecentDaysThreshold = 14,
+    bool HasNonPreventiveBuildTarget = false
 )
 {
     /// <summary>
     /// Gets a value indicating whether the audit found any actionable package-level issues.
-    /// Covers untrusted/version-changed/unknown-owner packages, deprecated packages, and vulnerable packages.
+    /// Covers untrusted/version-changed/unknown-owner packages, deprecated packages, vulnerable packages,
+    /// and packages within the recency window that have not been accepted via a <c>trustedRecent</c> entry.
     /// Note: --check mode also fails on setup advisory conditions (missing lock file, RestoreLockedMode,
     /// pre-build target, or Package Source Mapping) which are checked separately in RenderCheckOutput.
     /// </summary>
@@ -28,7 +33,8 @@ public record AuditResult(
         this.Packages.Any(p => p.TrustStatus is
             TrustStatus.Untrusted or TrustStatus.VersionChanged or TrustStatus.VerifiedUnknownOwner)
         || this.Packages.Any(p => p.IsDeprecated)
-        || this.Packages.Any(p => p.HasVulnerabilities);
+        || this.Packages.Any(p => p.HasVulnerabilities)
+        || this.Packages.Any(p => p.RecencyStatus is RecencyStatus.WithinWindowUnaccepted);
 }
 
 /// <summary>

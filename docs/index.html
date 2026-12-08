@@ -136,6 +136,7 @@
     <li><a href="guide/">User Guide</a></li>
     <li><a href="dependabot/">Dependabot</a></li>
     <li><a href="policy/">Policy Guide</a></li>
+    <li><a href="case-study/">Case Study</a></li>
     <li><a href="https://www.nuget.org/packages/nuget-audit" class="nav-cta">Install</a></li>
   </ul>
 </nav>
@@ -216,7 +217,7 @@
         <tr>
           <td><strong>nuget-audit audit --check</strong></td>
           <td class="tag-yes">Yes</td>
-          <td class="tag-yes">Yes — flags recent versions</td>
+          <td class="tag-yes">Yes — fails on recent versions</td>
           <td class="tag-yes">Yes — exit code 1</td>
           <td class="tag-yes">Yes — warns on missing setup</td>
         </tr>
@@ -246,8 +247,12 @@ Type    PackageId       Version  Owners         Verified  Trust
 Direct  Contoso.Http    3.1.0    contoso-oss    No        <span class="trust-untrusted">Untrusted</span>
 Direct  SomeLib         2.0.0    known-owner    Yes       <span class="trust-changed">VersionChanged</span>
 
-Recently published (within 14 days):
-  Contoso.Http 3.1.0  published 3 days ago  [Untrusted]</code></pre>
+Recently published packages (within 14 days -- higher supply chain risk):
+  Contoso.Http 3.1.0  published 2026-12-01 (3 days ago)  [Untrusted]
+
+  The above fail the audit until accepted. Review with
+  nuget-audit preview-update &lt;id&gt; --version &lt;ver&gt;, then
+  nuget-audit trust-recent &lt;id&gt; --version &lt;ver&gt; --note "..."</code></pre>
     </div>
     <div class="demo-box">
       <div class="demo-box-header clean">Clean audit</div>
@@ -255,9 +260,10 @@ Recently published (within 14 days):
 
 No packages match the current filter.
 
-Recently published:
-  No packages published within
-  the last 14 days.
+Recently published packages (within 14 days
+-- higher supply chain risk):
+  No packages published within the
+  last 14 days need acceptance.
 
 Exit code: 0</code></pre>
     </div>
@@ -278,16 +284,17 @@ Exit code: 0</code></pre>
     without incident is meaningfully safer than one published yesterday.</strong>
   </p>
   <p>
-    <code>nuget-audit</code> flags any package version published within
-    <code>recentDaysThreshold</code> days (default: 14) regardless of trust status.
+    <code>nuget-audit</code> <strong>fails the audit</strong> for any package version
+    published within <code>recentDaysThreshold</code> days (default: 14) regardless of trust
+    status, and keeps it blocked until you review and explicitly accept it (or it ages out).
     A verified <code>Microsoft.*</code> package published two days ago carries more
     risk than one published six months ago — account compromise, insider threat, and
     build pipeline compromise do not respect the verified flag.
   </p>
   <p>
-    The recency check also provides substantial coverage for <strong>ownership transfer
+    The recency gate also provides substantial coverage for <strong>ownership transfer
     attacks</strong> — where a package is sold or transferred to a malicious actor who
-    then publishes a compromised version. That version will be flagged as recently
+    then publishes a compromised version. That version will be blocked as recently
     published. The unmitigated residual is a version that ages past the threshold before
     the community detects it — an attacker must simultaneously achieve both conditions.
     Pair with NuGet package signing (<code>&lt;trustedSigners&gt;</code> in
@@ -471,7 +478,9 @@ nuget-audit audit --check --path .</code></pre>
       Dependabot, VS pre-build enforcement, and where the policy can break down
       — is documented in the <a href="zero-trust/">zero-trust workflow guide</a>.
       For individual developers on teams that haven't adopted the policy, see the
-      <a href="solo-workflow/">solo dev workflow</a>.
+      <a href="solo-workflow/">solo dev workflow</a>. For a worked example — November 2026's
+      real Microsoft supply-chain attack replayed as a .NET scenario — read the
+      <a href="case-study/">case study</a>.
     </p>
   </div>
 

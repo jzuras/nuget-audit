@@ -17,16 +17,6 @@ internal static class AuditCommand
     #region Trust Status Sets
 
     /// <summary>
-    /// Gets the set of trust statuses considered trusted/verified for output condensing purposes.
-    /// </summary>
-    private static HashSet<TrustStatus> Trusted { get; } =
-    [
-        TrustStatus.Verified,
-        TrustStatus.TrustedPackage,
-        TrustStatus.PrivateFeed,
-    ];
-
-    /// <summary>
     /// Gets the maximum number of transitive packages shown per primary owner in the table
     /// before the remainder is collapsed into a suppressed-count note.
     /// Exec-content packages always appear and count toward this limit.
@@ -88,6 +78,11 @@ internal static class AuditCommand
             Description = "Show full output without condensing: all transitive packages, all recently-published entries.",
         };
 
+        var msbuildOption = new Option<bool>("--msbuild")
+        {
+            Description = "Emit findings as MSBuild canonical error lines (naming the project(s) that pull each flagged package) so a pre-build gate surfaces them in the build error list. Implies --check. Exit codes match --check: 0 clean, 1 findings, 2 tool error. Intended for an Exec gate with IgnoreExitCode=true that gates its sentinel on the exit code.",
+        };
+
         var command = new Command("audit", "Run a NuGet package security audit.")
         {
             pathOption,
@@ -99,6 +94,7 @@ internal static class AuditCommand
             outputOption,
             trustConfigOption,
             verboseOption,
+            msbuildOption,
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -112,17 +108,22 @@ internal static class AuditCommand
             string? outputFile = parseResult.GetValue(outputOption);
             string? trustConfigPath = parseResult.GetValue(trustConfigOption);
             bool verbose = parseResult.GetValue(verboseOption);
+            bool msbuild = parseResult.GetValue(msbuildOption);
+
+            // --msbuild is a check-mode output variant; imply --check so passing it alone still
+            // produces the canonical error lines (rather than being silently ignored).
+            check = check || msbuild;
 
             if (CommandHelpers.HasQuotedTrailingBackslash(path) || CommandHelpers.HasQuotedTrailingBackslash(trustConfigPath))
             {
                 CommandHelpers.RenderTrailingBackslashError();
-                Environment.ExitCode = 1;
+                Environment.ExitCode = 2;
                 return;
             }
 
             int exitCode = await RunAuditAsync(
                 path, showAll, packageList, includeExisting, check, format, outputFile, trustConfigPath, verbose,
-                ct);
+                msbuild, ct);
 
             Environment.ExitCode = exitCode;
         });
@@ -144,6 +145,7 @@ internal static class AuditCommand
     /// <param name="outputFile">Optional output file path.</param>
     /// <param name="trustConfigPath">Optional TrustConfig.json path.</param>
     /// <param name="verbose">Show full output without condensing any sections.</param>
+    /// <param name="msbuild">With check mode, emit MSBuild canonical error lines instead of the human-readable summary.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>0 on success (or no issues), 1 on error or issues in --check mode.</returns>
     private static async Task<int> RunAuditAsync(
@@ -156,15 +158,26 @@ internal static class AuditCommand
         string? outputFile,
         string? trustConfigPath,
         bool verbose,
+        bool msbuild,
         CancellationToken ct)
     {
+        // Validate --format up front. An unrecognized value would otherwise fall through the render
+        // switch's default to the table renderer, silently ignoring --output (data loss) and exiting 0.
+        if (string.Equals(format, "table", StringComparison.OrdinalIgnoreCase) is false
+            && string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase) is false
+            && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase) is false)
+        {
+            AnsiConsole.MarkupLine($"[red]Error: unknown --format '{Markup.Escape(format)}'. Valid values: table, csv, json.[/]");
+            return 2;
+        }
+
         // Validate --output is only used with csv or json format.
         bool isTableFormat = string.Equals(format, "table", StringComparison.OrdinalIgnoreCase);
         if (outputFile is not null && isTableFormat)
         {
             AnsiConsole.MarkupLine("[red]Error: --output requires --format csv or --format json. Table output cannot be written to a file.[/]");
             AnsiConsole.MarkupLine("[yellow]  Use shell redirection instead: nuget-audit audit [[options]] > out.txt[/]");
-            return 1;
+            return 2;
         }
 
         // Build DI container.
@@ -202,27 +215,27 @@ internal static class AuditCommand
         catch (System.Xml.XmlException)
         {
             AnsiConsole.MarkupLine("[red]Error: The solution or project file contains invalid XML and could not be parsed.[/]");
-            return 1;
+            return 2;
         }
         catch (System.Text.Json.JsonException)
         {
             AnsiConsole.MarkupLine("[red]Error: TrustConfig.json contains invalid JSON -- not a .sln or .csproj file.[/]");
-            return 1;
+            return 2;
         }
         catch (UnauthorizedAccessException)
         {
             AnsiConsole.MarkupLine("[red]Error: Access to the specified file was denied  -- check file permissions.[/]");
-            return 1;
+            return 2;
         }
         catch (IOException ex)
         {
             AnsiConsole.MarkupLine($"[red]Error: File error: {Markup.Escape(ex.Message)}[/]");
-            return 1;
+            return 2;
         }
         catch (Exception ex)
         {
             AnsiConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
-            return 1;
+            return 2;
         }
 
         // Clear the progress line before rendering output.
@@ -248,7 +261,9 @@ internal static class AuditCommand
         // --- Check Mode ---
         if (check is true)
         {
-            return RenderCheckOutput(result);
+            return msbuild is true
+                ? RenderCheckMsbuildOutput(result)
+                : RenderCheckOutput(result);
         }
 
         // For table format: apply per-owner transitive grouping unless --all or --verbose.
@@ -309,9 +324,11 @@ internal static class AuditCommand
 
         // Summary and advisories always rendered in normal mode.
         RenderNoTrustConfigWarning(result);
+        RenderProvenance(allNeedsReview);
         RenderSummary(result);
         RenderSecurityConcerns(result);
         RenderRecentlyPublished(result, verbose);
+        RenderAcknowledgmentHealth(result, msbuild: false);
         RenderExecContentAlert(result);
         RenderActionRequired(result);
         RenderTransitiveNuGetWhy(renderedTransNeedsReview, path);
@@ -429,10 +446,13 @@ internal static class AuditCommand
     #region Output Sections
 
     /// <summary>
-    /// Renders output in --check mode: counts only, no table.
+    /// Renders output in --check mode: summary counts plus terse per-package detail lists (packages
+    /// needing trust review and recently-published packages needing acceptance, each naming the
+    /// projects that pull them) and any security advisories -- but no full table.
     /// Exits with code 1 if any package issues are found or if any security advisories are present.
-    /// Security advisories cover setup gaps that undermine the zero-trust workflow:
-    /// missing lock file, missing RestoreLockedMode, missing pre-build target, or missing PSM.
+    /// Package issues include unaccepted recently-published packages (the recency gate). Security
+    /// advisories cover setup gaps that undermine the zero-trust workflow: missing lock file, missing
+    /// RestoreLockedMode, missing pre-build target, or missing PSM.
     /// </summary>
     /// <param name="result">The audit result.</param>
     /// <returns>0 if no issues or advisories, 1 if issues or advisories found.</returns>
@@ -443,21 +463,81 @@ internal static class AuditCommand
         int deprecated = result.Packages.Count(p => p.IsDeprecated);
         int vulnerable = result.Packages.Count(p => p.HasVulnerabilities);
 
+        var recentUnaccepted = result.Packages
+            .Where(p => p.RecencyStatus is RecencyStatus.WithinWindowUnaccepted)
+            .OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
         string trustColor = trustIssues > 0 ? "yellow" : "green";
         string deprColor = deprecated > 0 ? "red" : "green";
         string vulnColor = vulnerable > 0 ? "red" : "green";
+        string recentColor = recentUnaccepted.Length > 0 ? "red" : "green";
 
         AnsiConsole.MarkupLine(
-            $"[{trustColor}]Packages needing trust review: {trustIssues}[/]");
+            $"[{trustColor}]Packages needing trust review:   {trustIssues}[/]");
         AnsiConsole.MarkupLine(
-            $"[{deprColor}]Deprecated packages:           {deprecated}[/]");
+            $"[{deprColor}]Deprecated packages:             {deprecated}[/]");
         AnsiConsole.MarkupLine(
-            $"[{vulnColor}]Packages with vulnerabilities: {vulnerable}[/]");
+            $"[{vulnColor}]Packages with vulnerabilities:   {vulnerable}[/]");
+        AnsiConsole.MarkupLine(
+            $"[{recentColor}]Recently published (unaccepted): {recentUnaccepted.Length}[/]");
+
+        // Name the project(s) that pull each package needing review. On a multi-project solution
+        // MSBuild attributes a failed pre-build audit to an arbitrary project; this lists the
+        // projects that actually contain the flagged package so the build failure is actionable.
+        var needsReview = result.Packages
+            .Where(p => CommandHelpers.NeedsReview.Contains(p.TrustStatus))
+            .OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (needsReview.Length > 0)
+        {
+            Console.WriteLine();
+            AnsiConsole.MarkupLine("[yellow]Needs review -- pulled in by:[/]");
+
+            foreach (var pkg in needsReview)
+            {
+                string trustLabel = TableRenderer.FormatTrustStatus(pkg.TrustStatus);
+                string projects = pkg.Projects is { Length: > 0 }
+                    ? string.Join(", ", pkg.Projects)
+                    : "(provenance unavailable)";
+
+                AnsiConsole.MarkupLine(
+                    $"[yellow]  {Markup.Escape(pkg.PackageId)} {Markup.Escape(pkg.Version)}  [[{Markup.Escape(trustLabel)}]]  -> {Markup.Escape(projects)}[/]");
+            }
+        }
+
+        // Recently-published packages within the window that have not been accepted. These fail the
+        // recency gate regardless of trust status; the user must review and explicitly accept them.
+        if (recentUnaccepted.Length > 0)
+        {
+            Console.WriteLine();
+            AnsiConsole.MarkupLine(
+                $"[red]Within the recency window ({result.RecentDaysThreshold} days) -- needs acceptance -- pulled in by:[/]");
+
+            foreach (var pkg in recentUnaccepted)
+            {
+                string projects = pkg.Projects is { Length: > 0 }
+                    ? string.Join(", ", pkg.Projects)
+                    : "(provenance unavailable)";
+
+                AnsiConsole.MarkupLine(
+                    $"[red]  {Markup.Escape(pkg.PackageId)} {Markup.Escape(pkg.Version)}  -> {Markup.Escape(projects)}[/]");
+            }
+
+            Console.WriteLine();
+            AnsiConsole.MarkupLine(
+                "[yellow]Review with [bold]nuget-audit preview-update <id> --version <ver>[/] (inspect targets/scripts),[/]");
+            AnsiConsole.MarkupLine(
+                "[yellow]  then accept with [bold]nuget-audit trust-recent <id> --version <ver> --note \"...\"[/]. If anything looks off, wait out the window.[/]");
+        }
+
+        RenderAcknowledgmentHealth(result, msbuild: false);
 
         // Advisory conditions  -- setup gaps that undermine the zero-trust workflow.
         bool hasLockAdvisory = result.LockFileStatus is not LockFileStatus.LockedAndEnforced;
         bool hasPsmAdvisory = result.PsmStatus is PackageSourceMappingStatus.NotConfigured;
-        bool hasAdvisoryIssue = hasLockAdvisory || hasPsmAdvisory;
+        bool hasAdvisoryIssue = hasLockAdvisory || hasPsmAdvisory || result.HasNonPreventiveBuildTarget;
 
         if (hasAdvisoryIssue is true)
         {
@@ -482,6 +562,11 @@ internal static class AuditCommand
             AnsiConsole.MarkupLine("[red]Security advisory: Package Source Mapping is not configured  -- dependency confusion risk with multiple feeds.[/]");
         }
 
+        if (result.HasNonPreventiveBuildTarget is true)
+        {
+            AnsiConsole.MarkupLine("[red]Security advisory: the Directory.Build.targets pre-build gate uses BeforeTargets=\"Build\" (runs after compilation). Re-run nuget-audit init --force-targets to regenerate the preventive gate.[/]");
+        }
+
         if (result.HasIssues || hasAdvisoryIssue)
         {
             Console.WriteLine();
@@ -490,6 +575,128 @@ internal static class AuditCommand
         }
 
         return 0;
+    }
+
+    /// <summary>
+    /// Renders check-mode findings as MSBuild canonical error lines (<c>origin : error CODE: text</c>)
+    /// on stdout, one per flagged package, each naming the project(s) that pull it. When this output is
+    /// produced by an <c>&lt;Exec&gt;</c> task in a pre-build gate, MSBuild promotes these lines to real
+    /// build errors in the error list — so a multi-project failure names the project that actually
+    /// contains the violation, not whichever project MSBuild happened to attribute the Exec to.
+    /// Plain <see cref="Console.WriteLine(string)"/> is used (not Spectre markup) so each line matches
+    /// MSBuild's canonical error regex exactly.
+    /// </summary>
+    /// <param name="result">The audit result.</param>
+    /// <returns>1 if any package issues or setup advisories were emitted, 0 otherwise.</returns>
+    private static int RenderCheckMsbuildOutput(AuditResult result)
+    {
+        // CA1303: this CLI emits non-localized English diagnostics. Canonical MSBuild error lines
+        // must be written with Console.WriteLine rather than AnsiConsole, which reflows long lines
+        // to the console width and would split a line mid-text, breaking the canonical error format.
+#pragma warning disable CA1303
+        var needsReview = result.Packages
+            .Where(p => CommandHelpers.NeedsReview.Contains(p.TrustStatus))
+            .OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        foreach (var pkg in needsReview)
+        {
+            Console.WriteLine(
+                $"nuget-audit : error NA0001: '{pkg.PackageId}' {pkg.Version} {DescribeTrustConcern(pkg.TrustStatus)}; pulled in by: {FormatProjects(pkg)}");
+        }
+
+        foreach (var pkg in result.Packages
+            .Where(p => p.IsDeprecated)
+            .OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase))
+        {
+            Console.WriteLine(
+                $"nuget-audit : error NA0002: '{pkg.PackageId}' {pkg.Version} is deprecated; pulled in by: {FormatProjects(pkg)}");
+        }
+
+        foreach (var pkg in result.Packages
+            .Where(p => p.HasVulnerabilities)
+            .OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase))
+        {
+            Console.WriteLine(
+                $"nuget-audit : error NA0003: '{pkg.PackageId}' {pkg.Version} has known vulnerabilities; pulled in by: {FormatProjects(pkg)}");
+        }
+
+        foreach (var pkg in result.Packages
+            .Where(p => p.RecencyStatus is RecencyStatus.WithinWindowUnaccepted)
+            .OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase))
+        {
+            Console.WriteLine(
+                $"nuget-audit : error NA0004: '{pkg.PackageId}' {pkg.Version} was published within the recency window ({result.RecentDaysThreshold} days) and has not been accepted; preview it, then run 'nuget-audit trust-recent {pkg.PackageId} --version {pkg.Version} --note \"...\"'; pulled in by: {FormatProjects(pkg)}");
+        }
+
+        RenderAcknowledgmentHealth(result, msbuild: true);
+
+        bool hasLockAdvisory = result.LockFileStatus is not LockFileStatus.LockedAndEnforced;
+        bool hasPsmAdvisory = result.PsmStatus is PackageSourceMappingStatus.NotConfigured;
+
+        if (result.LockFileStatus is LockFileStatus.NoLockFile)
+        {
+            Console.WriteLine("nuget-audit : error NA0010: no packages.lock.json found; lock file enforcement is missing.");
+        }
+        else if (result.LockFileStatus is LockFileStatus.LockFileNoEnforcement)
+        {
+            Console.WriteLine("nuget-audit : error NA0010: packages.lock.json found but RestoreLockedMode is not set.");
+        }
+        else if (result.LockFileStatus is LockFileStatus.LockedEnforcedNoBuildTarget)
+        {
+            // NA0013 (a gate code), not NA0010 (lock): the lock file IS enforced here — what is missing
+            // is the pre-build gate, so this is a gate-setup gap, not a lock-file gap. Keeping it under
+            // NA0010 conflated "lock enforced" with "fully protected".
+            Console.WriteLine("nuget-audit : error NA0013: RestoreLockedMode=true is set but no Directory.Build.targets pre-build gate invoking nuget-audit was found; run 'nuget-audit init' to create it.");
+        }
+
+        if (hasPsmAdvisory is true)
+        {
+            Console.WriteLine("nuget-audit : error NA0011: Package Source Mapping is not configured; dependency confusion risk with multiple feeds.");
+        }
+
+        if (result.HasNonPreventiveBuildTarget is true)
+        {
+            Console.WriteLine("nuget-audit : error NA0012: the Directory.Build.targets pre-build gate uses BeforeTargets=\"Build\" (runs after compilation); re-run 'nuget-audit init --force-targets' to regenerate the preventive gate.");
+        }
+
+        // Exit-code contract (shared with plain --check): 1 = findings present. A pre-build gate is
+        // expected to run this under Exec with IgnoreExitCode="true" (so the generic MSB3073/MSB3077 is
+        // suppressed and only the canonical NA lines above surface) and to gate its sentinel Touch on the
+        // captured exit code — 0 touches, 1 does not. Tool errors return 2 (see RunAuditAsync / Program),
+        // letting the gate distinguish "findings" from "could not run" and fail closed on the latter.
+        return result.HasIssues || hasLockAdvisory || hasPsmAdvisory || result.HasNonPreventiveBuildTarget ? 1 : 0;
+#pragma warning restore CA1303
+    }
+
+    /// <summary>
+    /// Produces a human-readable description of why a package needs trust review, for use in the
+    /// standalone MSBuild error lines (where the terse table label such as "!VerChg!" would be cryptic).
+    /// </summary>
+    /// <param name="status">The package trust status.</param>
+    /// <returns>A plain-language description of the trust concern.</returns>
+    private static string DescribeTrustConcern(TrustStatus status)
+    {
+        return status switch
+        {
+            TrustStatus.Untrusted => "is untrusted: no nuget.org prefix reservation and not in trustedPackages",
+            TrustStatus.VersionChanged => "changed version since it was last trusted; re-review required",
+            TrustStatus.VerifiedUnknownOwner => "has a verified prefix but an owner not in your trusted owners",
+            _ => "needs trust review",
+        };
+    }
+
+    /// <summary>
+    /// Formats a package's project provenance as a comma-separated list, or a placeholder when
+    /// no provenance was captured.
+    /// </summary>
+    /// <param name="pkg">The package.</param>
+    /// <returns>The comma-separated project names, or "unknown project(s)".</returns>
+    private static string FormatProjects(PackageInfo pkg)
+    {
+        return pkg.Projects is { Length: > 0 }
+            ? string.Join(", ", pkg.Projects)
+            : "unknown project(s)";
     }
 
     /// <summary>
@@ -564,6 +771,37 @@ internal static class AuditCommand
             "[yellow]  All packages are evaluated with no trusted owners or trusted packages.[/]");
         AnsiConsole.MarkupLine(
             "[yellow]  Run [bold]nuget-audit init[/] to create a TrustConfig.json, then edit it to add your trusted owners.[/]");
+        Console.WriteLine();
+    }
+
+    /// <summary>
+    /// Renders which project(s) pull each package needing review (multi-project provenance).
+    /// On a multi-project solution this attributes each finding to the projects that actually
+    /// contain it, independent of which project a build gate happens to fail against.
+    /// Silent when no needs-review package carries captured provenance.
+    /// </summary>
+    /// <param name="needsReview">The packages needing review.</param>
+    private static void RenderProvenance(PackageInfo[] needsReview)
+    {
+        var withProjects = needsReview
+            .Where(p => p.Projects is { Length: > 0 })
+            .OrderBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (withProjects.Length == 0)
+        {
+            return;
+        }
+
+        AnsiConsole.MarkupLine("[white]Pulled in by (project provenance):[/]");
+
+        foreach (var pkg in withProjects)
+        {
+            string projects = string.Join(", ", pkg.Projects!);
+            AnsiConsole.MarkupLine(
+                $"[grey]  {Markup.Escape(pkg.PackageId)} {Markup.Escape(pkg.Version)}  -> {Markup.Escape(projects)}[/]");
+        }
+
         Console.WriteLine();
     }
 
@@ -671,8 +909,9 @@ internal static class AuditCommand
 
     /// <summary>
     /// Renders the recently-published packages section.
-    /// Non-trusted packages are always shown individually.
-    /// Trusted/verified packages are collapsed to a single count line unless <paramref name="verbose"/> is true.
+    /// Unaccepted packages (within the window, no trustedRecent entry) are always shown individually --
+    /// they fail the recency gate until accepted. Accepted packages are collapsed to a single count line
+    /// unless <paramref name="verbose"/> is true.
     /// </summary>
     /// <param name="result">The audit result.</param>
     /// <param name="verbose">When true, all entries are shown without condensing.</param>
@@ -680,11 +919,16 @@ internal static class AuditCommand
     {
         int threshold = result.RecentDaysThreshold;
 
+        // Membership is derived from the gate's own RecencyStatus (computed once during the audit),
+        // NOT from a re-computed render-time date filter -- otherwise a package sitting on the day
+        // boundary could be gated (via RecencyStatus) yet fall outside a later render-time window and
+        // vanish from this section, leaving --check failing with no visible explanation. Published is
+        // guaranteed non-null when RecencyStatus is within-window (RecencyEvaluator returns
+        // NotApplicable for a null date), so it is used only for the "N days ago" display label.
         var now = DateTimeOffset.UtcNow;
         var recent = result.Packages
-            .Where(p => p.Published.HasValue)
-            .Select(p => (pkg: p, days: (int)(now - p.Published!.Value).TotalDays))
-            .Where(x => x.days <= threshold)
+            .Where(p => p.RecencyStatus is RecencyStatus.WithinWindowUnaccepted or RecencyStatus.WithinWindowAccepted)
+            .Select(p => (pkg: p, days: p.Published is not null ? (int)(now - p.Published.Value).TotalDays : 0))
             .OrderBy(x => x.days)
             .ThenBy(x => x.pkg.PackageId, StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -699,11 +943,14 @@ internal static class AuditCommand
             return;
         }
 
-        var nonTrusted = recent.Where(x => Trusted.Contains(x.pkg.TrustStatus) is false).ToArray();
-        var trusted = recent.Where(x => Trusted.Contains(x.pkg.TrustStatus)).ToArray();
+        // Split by acceptance, not trust: a within-window version fails the recency gate until it is
+        // accepted via a trustedRecent entry -- even a verified/trusted package. Accepted entries have
+        // passed the gate and are informational only.
+        var unaccepted = recent.Where(x => x.pkg.RecencyStatus is RecencyStatus.WithinWindowUnaccepted).ToArray();
+        var accepted = recent.Where(x => x.pkg.RecencyStatus is RecencyStatus.WithinWindowAccepted).ToArray();
 
-        // Non-trusted entries are always listed individually  -- these are the actionable signal.
-        foreach (var (pkg, days) in nonTrusted)
+        // Unaccepted entries are always listed individually  -- these fail the audit until accepted.
+        foreach (var (pkg, days) in unaccepted)
         {
             string dayLabel = days == 0 ? "today" : days == 1 ? "1 day ago" : $"{days} days ago";
             string pubDate = pkg.Published!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -713,39 +960,101 @@ internal static class AuditCommand
                 $"[red]  {Markup.Escape(pkg.PackageId)} {Markup.Escape(pkg.Version)}  published {pubDate} ({dayLabel})  [[{Markup.Escape(trustLabel)}]][/]");
         }
 
-        // Trusted/verified entries: collapse to a count line unless --verbose.
-        if (trusted.Length > 0)
+        // Accepted entries (acknowledged via trustedRecent): collapse to a count line unless --verbose.
+        if (accepted.Length > 0)
         {
             if (verbose is true)
             {
-                foreach (var (pkg, days) in trusted)
+                foreach (var (pkg, days) in accepted)
                 {
                     string dayLabel = days == 0 ? "today" : days == 1 ? "1 day ago" : $"{days} days ago";
                     string pubDate = pkg.Published!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                     string trustLabel = TableRenderer.FormatTrustStatus(pkg.TrustStatus);
 
                     AnsiConsole.MarkupLine(
-                        $"[yellow]  {Markup.Escape(pkg.PackageId)} {Markup.Escape(pkg.Version)}  published {pubDate} ({dayLabel})  [[{Markup.Escape(trustLabel)}]][/]");
+                        $"[grey]  {Markup.Escape(pkg.PackageId)} {Markup.Escape(pkg.Version)}  published {pubDate} ({dayLabel})  [[{Markup.Escape(trustLabel)}]]  (accepted)[/]");
                 }
             }
             else
             {
-                string also = nonTrusted.Length > 0 ? " also" : "";
+                string also = unaccepted.Length > 0 ? " also" : "";
                 AnsiConsole.MarkupLine(
-                    $"[grey]  {trusted.Length} verified/trusted package(s){also} published within {threshold} days  -- use [bold]--verbose[/] for full list.[/]");
+                    $"[grey]  {accepted.Length} accepted package(s){also} published within {threshold} days  -- use [bold]--verbose[/] for full list.[/]");
             }
         }
 
-        if (nonTrusted.Length == 0 && trusted.Length > 0 && verbose is false)
+        if (unaccepted.Length == 0 && accepted.Length == 0)
         {
-            // All recent packages are trusted  -- no actionable signal to highlight.
+            AnsiConsole.MarkupLine($"[green]  No packages published within the last {threshold} days need acceptance.[/]");
         }
-        else if (nonTrusted.Length == 0)
+        else if (unaccepted.Length == 0)
         {
-            AnsiConsole.MarkupLine($"[green]  No non-trusted packages published within the last {threshold} days.[/]");
+            AnsiConsole.MarkupLine($"[green]  No unaccepted packages published within the last {threshold} days.[/]");
+        }
+
+        // Recency gate guidance: these packages fail the audit until explicitly accepted.
+        if (unaccepted.Length > 0)
+        {
+            Console.WriteLine();
+            AnsiConsole.MarkupLine(
+                "[yellow]  The above fail the audit until accepted. Review with [bold]nuget-audit preview-update <id> --version <ver>[/] (inspect targets/scripts),[/]");
+            AnsiConsole.MarkupLine(
+                "[yellow]  then [bold]nuget-audit trust-recent <id> --version <ver> --note \"...\"[/] -- or wait out the window if anything looks off.[/]");
         }
 
         Console.WriteLine();
+    }
+
+    /// <summary>
+    /// Renders the recency-acknowledgment health report: INFO-level notes about acknowledgments that are
+    /// aged out / orphaned (safe to remove via <c>trust-recent --clean</c>) or dangling (accepted but the
+    /// package is still untrusted). Never affects the exit code. In <paramref name="msbuild"/> mode the
+    /// notes are emitted as plain stdout lines with no canonical NA code, so MSBuild never promotes them
+    /// to warnings/errors (which would gate the build under TreatWarningsAsErrors).
+    /// </summary>
+    /// <param name="result">The audit result.</param>
+    /// <param name="msbuild">When true, emit plain stdout lines instead of Spectre markup.</param>
+    private static void RenderAcknowledgmentHealth(AuditResult result, bool msbuild)
+    {
+        var (aged, orphaned, dangling) = CommandHelpers.ClassifyAcknowledgments(result);
+        int stale = aged.Count + orphaned.Count;
+
+        if (stale == 0 && dangling.Count == 0)
+        {
+            return;
+        }
+
+        if (msbuild is true)
+        {
+#pragma warning disable CA1303
+            if (stale > 0)
+            {
+                Console.WriteLine(
+                    $"nuget-audit: note: {stale} recency acknowledgment(s) are no longer needed; run 'nuget-audit trust-recent --clean' to remove.");
+            }
+
+            foreach (var entry in dangling)
+            {
+                Console.WriteLine(
+                    $"nuget-audit: note: recency acknowledgment for '{entry.Id}' {entry.Version} is incomplete (package still untrusted); complete with 'nuget-audit trust-recent {entry.Id} --version {entry.Version} --note \"...\"' or remove it.");
+            }
+#pragma warning restore CA1303
+            return;
+        }
+
+        Console.WriteLine();
+
+        if (stale > 0)
+        {
+            AnsiConsole.MarkupLine(
+                $"[grey]{stale} recency acknowledgment(s) are no longer needed (aged out or no longer referenced); run [bold]nuget-audit trust-recent --clean[/] to remove.[/]");
+        }
+
+        foreach (var entry in dangling)
+        {
+            AnsiConsole.MarkupLine(
+                $"[yellow]Recency accepted for {Markup.Escape(entry.Id)} {Markup.Escape(entry.Version)} but the package is still untrusted -- complete with [bold]trust-recent[/] or remove the acknowledgment.[/]");
+        }
     }
 
     /// <summary>
@@ -880,6 +1189,19 @@ internal static class AuditCommand
             case LockFileStatus.LockedAndEnforced:
             default:
                 break;
+        }
+
+        if (result.HasNonPreventiveBuildTarget is true)
+        {
+            AnsiConsole.MarkupLine(
+                "[red bold]SECURITY ADVISORY: the pre-build gate in Directory.Build.targets uses BeforeTargets=\"Build\".[/]");
+            AnsiConsole.MarkupLine(
+                "[yellow]  That hook runs after compilation, so it does not stop the build before an[/]");
+            AnsiConsole.MarkupLine(
+                "[yellow]  assembly is produced. Re-run [bold]nuget-audit init --force-targets[/] to regenerate the[/]");
+            AnsiConsole.MarkupLine(
+                "[yellow]  preventive gate (it hooks BeforeBuild instead).[/]");
+            Console.WriteLine();
         }
     }
 

@@ -25,6 +25,24 @@ public enum TrustStatus
 }
 
 /// <summary>
+/// Represents the recency gate status for a package: whether its publication date falls within the
+/// configured recency window and, if so, whether the specific version has been explicitly accepted
+/// via a <c>trustedRecent</c> entry in TrustConfig.json. Distinct from (and orthogonal to) the trust
+/// status: a package can be fully trusted yet still fail the recency gate until it is accepted.
+/// </summary>
+public enum RecencyStatus
+{
+    /// <summary>The package is outside the recency window, or its publication date is unknown; recency does not gate it.</summary>
+    NotApplicable,
+
+    /// <summary>The package is within the recency window and has a matching <c>trustedRecent</c> acknowledgment; the recency gate passes.</summary>
+    WithinWindowAccepted,
+
+    /// <summary>The package is within the recency window with no matching <c>trustedRecent</c> acknowledgment; the recency gate fails.</summary>
+    WithinWindowUnaccepted,
+}
+
+/// <summary>
 /// Indicates whether a package is a direct or transitive dependency.
 /// </summary>
 public enum DependencyType

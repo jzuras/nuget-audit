@@ -337,8 +337,20 @@ internal static class PreviewUpdateCommand
                 string color = CommandHelpers.NeedsReview.Contains(entry.Package.TrustStatus) is true ? "yellow" : "white";
                 string trustLabel = TableRenderer.FormatTrustStatus(entry.Package.TrustStatus);
 
+                // The exec-content scan covers CHANGED packages too (the version you are updating TO is
+                // the prime place a compromised release would inject targets/scripts). The table-based
+                // ADDED section shows this via its Exec column; this one-liner has no column header, so
+                // use self-describing words rather than the table's bare "-"/"?" glyphs, and always show
+                // it so "scanned, nothing found" is distinguishable from "not inspected".
+                string execLabel = entry.Package.ExecutableContent switch
+                {
+                    null => "not scanned",
+                    { Length: 0 } => "none",
+                    var content => string.Join(",", content),
+                };
+
                 AnsiConsole.MarkupLine(
-                    $"[{color}]  {Markup.Escape(entry.Package.PackageId)}  {Markup.Escape(entry.OldVersion)} → {Markup.Escape(entry.Package.Version)}  [[{Markup.Escape(trustLabel)}]][/]");
+                    $"[{color}]  {Markup.Escape(entry.Package.PackageId)}  {Markup.Escape(entry.OldVersion)} → {Markup.Escape(entry.Package.Version)}  [[{Markup.Escape(trustLabel)}]]  exec: {Markup.Escape(execLabel)}[/]");
             }
         }
 

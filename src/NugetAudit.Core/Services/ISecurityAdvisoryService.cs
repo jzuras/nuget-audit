@@ -22,6 +22,16 @@ public interface ISecurityAdvisoryService
     LockFileStatus CheckLockFile(string solutionPath);
 
     /// <summary>
+    /// Returns true when a <c>Directory.Build.targets</c> pre-build gate exists but hooks the
+    /// non-preventive <c>BeforeTargets="Build"</c>, which runs after compilation and therefore
+    /// does not stop the build before an assembly is produced. The preventive form hooks
+    /// <c>BeforeBuild</c>. Used to advise upgrading an older generated gate (re-run <c>init</c>).
+    /// </summary>
+    /// <param name="solutionPath">Path to the solution file or directory.</param>
+    /// <returns>True if a nuget-audit build target exists and uses the non-preventive hook.</returns>
+    bool HasNonPreventiveBuildTarget(string solutionPath);
+
+    /// <summary>
     /// Detects executable content in the local NuGet package cache for a specific package version.
     /// </summary>
     /// <param name="packageId">The NuGet package identifier.</param>

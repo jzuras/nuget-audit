@@ -71,4 +71,57 @@ internal static class CommandHelpers
         AnsiConsole.MarkupLine(
             "[yellow]  quote and corrupts subsequent arguments. Use \"C:\\path\" or \"C:\\path\\\\\" instead.[/]");
     }
+
+    /// <summary>
+    /// Classifies the recency acknowledgments in an audit result into the three categories used by both
+    /// the acknowledgment health report and <c>trust-recent --clean</c>:
+    /// <list type="bullet">
+    /// <item><b>AgedOut</b> — the acknowledged version is present but now outside the recency window (ack is inert).</item>
+    /// <item><b>Orphaned</b> — the acknowledged (id, version) is no longer referenced in the solution.</item>
+    /// <item><b>Dangling</b> — the acknowledged version is within the window but the package is still untrusted,
+    /// so the acknowledgment alone cannot make it pass (likely a hand-edited, incomplete acceptance).</item>
+    /// </list>
+    /// AgedOut and Orphaned are safe to remove; Dangling must be completed or removed by the user.
+    /// </summary>
+    /// <param name="result">The audit result (packages carry resolved trust and recency status).</param>
+    /// <returns>The three classified lists; healthy acknowledgments appear in none of them.</returns>
+    internal static (List<TrustedRecentEntry> AgedOut, List<TrustedRecentEntry> Orphaned, List<TrustedRecentEntry> Dangling)
+        ClassifyAcknowledgments(AuditResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        var agedOut = new List<TrustedRecentEntry>();
+        var orphaned = new List<TrustedRecentEntry>();
+        var dangling = new List<TrustedRecentEntry>();
+
+        foreach (var entry in result.TrustedRecent)
+        {
+            var pkg = result.Packages.FirstOrDefault(p =>
+                string.Equals(p.PackageId, entry.Id, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(p.Version, entry.Version, StringComparison.Ordinal));
+
+            if (pkg is null)
+            {
+                orphaned.Add(entry);
+            }
+            else if (pkg.RecencyStatus is RecencyStatus.NotApplicable && pkg.Published is not null)
+            {
+                // Genuinely outside the window (publish date known and older than the threshold).
+                agedOut.Add(entry);
+            }
+            else if (pkg.RecencyStatus is RecencyStatus.NotApplicable)
+            {
+                // RecencyStatus is NotApplicable because the publish date could NOT be resolved
+                // (transient nuget.org failure, private/unlisted feed) -- NOT because the version aged
+                // out. Keep the acknowledgment rather than destroying it (and its audit-trail note) on
+                // what may be a transient condition. It is neither aged, orphaned, nor dangling.
+            }
+            else if (CommandHelpers.NeedsReview.Contains(pkg.TrustStatus) is true)
+            {
+                dangling.Add(entry);
+            }
+        }
+
+        return (agedOut, orphaned, dangling);
+    }
 }

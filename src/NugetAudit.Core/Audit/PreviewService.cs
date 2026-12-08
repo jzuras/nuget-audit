@@ -7,6 +7,7 @@ using NugetAudit.Core.Configuration;
 using NugetAudit.Core.DependencyGraph;
 using NugetAudit.Core.Models;
 using NugetAudit.Core.Services;
+using NugetAudit.Core.Trust;
 
 namespace NugetAudit.Core.Audit;
 
@@ -73,6 +74,12 @@ public class PreviewService : IPreviewService
     /// </summary>
     private IProjectFileParser ProjectFileParser { get; }
 
+    /// <summary>
+    /// Gets the security advisory service, used in exact mode to scan the downloaded packages in the
+    /// temp cache for executable content (MSBuild targets / analyzers / tools) before it is deleted.
+    /// </summary>
+    private ISecurityAdvisoryService SecurityAdvisoryService { get; }
+
     #endregion
 
     /// <summary>
@@ -85,6 +92,7 @@ public class PreviewService : IPreviewService
     /// <param name="privateFeedResolver">Private feed URL and credential resolver.</param>
     /// <param name="versionRangeResolver">Version range expression resolver.</param>
     /// <param name="projectFileParser">Project file PackageReference parser.</param>
+    /// <param name="securityAdvisoryService">Security advisory service used for exec-content scanning in exact mode.</param>
     public PreviewService(
         INuGetRegistrationClient registrationClient,
         INuGetSearchClient searchClient,
@@ -92,7 +100,8 @@ public class PreviewService : IPreviewService
         ITrustConfigLoader trustConfigLoader,
         IPrivateFeedResolver privateFeedResolver,
         IVersionRangeResolver versionRangeResolver,
-        IProjectFileParser projectFileParser)
+        IProjectFileParser projectFileParser,
+        ISecurityAdvisoryService securityAdvisoryService)
     {
         this.RegistrationClient = registrationClient;
         this.SearchClient = searchClient;
@@ -101,6 +110,7 @@ public class PreviewService : IPreviewService
         this.PrivateFeedResolver = privateFeedResolver;
         this.VersionRangeResolver = versionRangeResolver;
         this.ProjectFileParser = projectFileParser;
+        this.SecurityAdvisoryService = securityAdvisoryService;
     }
 
     #region Public Interface
@@ -113,6 +123,12 @@ public class PreviewService : IPreviewService
         ArgumentNullException.ThrowIfNull(opts);
         var (trustConfig, hasTrustConfig) = this.TrustConfigLoader.LoadOrDefault(
             TrustConfigPathResolver.Resolve(opts.Path, opts.TrustConfigPath));
+
+        // Reference time for the recency gate, captured once so all packages in this run agree.
+        var nowUtc = DateTimeOffset.UtcNow;
+
+        // Exec content is only available in exact mode; fast/private paths leave it empty.
+        IReadOnlyDictionary<string, string[]?> noExec = new Dictionary<string, string[]?>();
 
         // Build the current restore graph from dotnet list package.
         // If dotnet list package fails (e.g. lock file is stale after a package version bump),
@@ -196,11 +212,13 @@ public class PreviewService : IPreviewService
 
             // Transitive deps resolved by BFS always come from nuget.org — pass feedInfo: null
             // so their trust metadata is fetched from nuget.org, not the private feed.
-            var addedInfos = await this.FetchTrustMetadataForNewPackagesAsync(
-                added, feedInfo: null, trustConfig, opts.PackageId, ct);
+            var addedInfos = (await this.FetchTrustMetadataForNewPackagesAsync(
+                added, feedInfo: null, trustConfig, opts.PackageId, ct))
+                .Select(i => PreviewService.Enrich(i, noExec, trustConfig, nowUtc));
 
-            var changedInfos = await this.FetchTrustMetadataForChangedPackagesAsync(
-                changed, feedInfo: null, trustConfig, ct);
+            var changedInfos = (await this.FetchTrustMetadataForChangedPackagesAsync(
+                changed, feedInfo: null, trustConfig, ct))
+                .Select(c => c with { Package = PreviewService.Enrich(c.Package, noExec, trustConfig, nowUtc) });
 
             return new PreviewUpdateResult(
                 Added: [.. addedInfos],
@@ -257,6 +275,7 @@ public class PreviewService : IPreviewService
         List<(PackageEntry New, string OldVersion)> pubChanged;
         List<string> pubRemoved;
         bool pubApproximate;
+        IReadOnlyDictionary<string, string[]?> pubExec;
 
         if (opts.UseFast is true)
         {
@@ -271,6 +290,7 @@ public class PreviewService : IPreviewService
 
             // BFS is always approximate relative to exact dotnet restore resolution.
             pubApproximate = true;
+            pubExec = noExec;
         }
         else
         {
@@ -283,7 +303,7 @@ public class PreviewService : IPreviewService
 
             try
             {
-                (pubAdded, pubChanged, pubRemoved, pubApproximate) = await RunExactDeltaAsync(
+                (pubAdded, pubChanged, pubRemoved, pubApproximate, pubExec) = await this.RunExactDeltaAsync(
                     opts.PackageId,
                     publicResolvedVersion,
                     currentGraph,
@@ -302,11 +322,13 @@ public class PreviewService : IPreviewService
             }
         }
 
-        var pubAddedInfos = await this.FetchTrustMetadataForNewPackagesAsync(
-            pubAdded, feedInfo: null, trustConfig, opts.PackageId, ct);
+        var pubAddedInfos = (await this.FetchTrustMetadataForNewPackagesAsync(
+            pubAdded, feedInfo: null, trustConfig, opts.PackageId, ct))
+            .Select(i => PreviewService.Enrich(i, pubExec, trustConfig, nowUtc));
 
-        var pubChangedInfos = await this.FetchTrustMetadataForChangedPackagesAsync(
-            pubChanged, feedInfo: null, trustConfig, ct);
+        var pubChangedInfos = (await this.FetchTrustMetadataForChangedPackagesAsync(
+            pubChanged, feedInfo: null, trustConfig, ct))
+            .Select(c => c with { Package = PreviewService.Enrich(c.Package, pubExec, trustConfig, nowUtc) });
 
         return new PreviewUpdateResult(
             Added: [.. pubAddedInfos],
@@ -332,6 +354,9 @@ public class PreviewService : IPreviewService
         var (trustConfig, hasTrustConfig) = this.TrustConfigLoader.LoadOrDefault(
             TrustConfigPathResolver.Resolve(opts.Path, opts.TrustConfigPath));
 
+        // Reference time for the recency gate, captured once so all packages in this run agree.
+        var nowUtc = DateTimeOffset.UtcNow;
+
         // Parse direct package references from the project file without restoring.
         // Collect non-fatal warnings for files that could not be parsed (multi-project solutions).
         var parseWarnings = new List<string>();
@@ -344,6 +369,7 @@ public class PreviewService : IPreviewService
 
         List<PackageEntry> allPackages;
         bool isApproximate;
+        IReadOnlyDictionary<string, string[]?> execContent;
 
         if (opts.UseFast is true)
         {
@@ -357,6 +383,9 @@ public class PreviewService : IPreviewService
 
             // BFS is always approximate relative to exact dotnet restore resolution.
             isApproximate = true;
+
+            // No temp cache in fast mode, so exec content cannot be scanned.
+            execContent = new Dictionary<string, string[]?>();
         }
         else
         {
@@ -368,7 +397,7 @@ public class PreviewService : IPreviewService
                 ?? PreviewService.DefaultTargetFramework;
 
             string? nugetConfigPath = FindNearestNuGetConfig(opts.Path);
-            (allPackages, isApproximate) = await RunExactRestoreAsync(directRefs, targetFramework, nugetConfigPath, ct);
+            (allPackages, isApproximate, execContent) = await this.RunExactRestoreAsync(directRefs, targetFramework, nugetConfigPath, ct);
         }
 
         // Fetch trust metadata for all packages in the resolved graph.
@@ -393,6 +422,8 @@ public class PreviewService : IPreviewService
                 this.TrustEvaluator,
                 securityAdvisoryService: null,
                 ct);
+
+            info = PreviewService.Enrich(info, execContent, trustConfig, nowUtc);
 
             if (info.TrustStatus == TrustStatus.PrivateFeed)
             {
@@ -662,8 +693,8 @@ public class PreviewService : IPreviewService
     /// <param name="targetFramework">TFM for the synthetic project (auto-detected or specified by the user).</param>
     /// <param name="nugetConfigPath">Optional path to a NuGet.Config file passed to <c>dotnet restore</c> via <c>--configfile</c>. Null uses the default config resolution.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Tuple of (resolved packages, IsApproximate = false).</returns>
-    private static async Task<(List<PackageEntry> Packages, bool IsApproximate)> RunExactRestoreAsync(
+    /// <returns>Tuple of (resolved packages, IsApproximate = false, exec-content map keyed by id|version).</returns>
+    private async Task<(List<PackageEntry> Packages, bool IsApproximate, IReadOnlyDictionary<string, string[]?> ExecContent)> RunExactRestoreAsync(
         IReadOnlyList<PackageRef> directRefs,
         string targetFramework,
         string? nugetConfigPath,
@@ -693,7 +724,12 @@ public class PreviewService : IPreviewService
                 ? ReadPackagesFromAssetsFile(assetsFile).ToList()
                 : [];
 
-            return (packages, IsApproximate: false);
+            // Scan the downloaded packages for executable content (MSBuild targets / analyzers /
+            // tools) while the temp cache still exists — this is what lets preview surface the
+            // same Exec signal the post-restore audit does, before anything is built.
+            var execContent = this.ScanExecContent(packages, tempPkgDir);
+
+            return (packages, IsApproximate: false, execContent);
         }
         finally
         {
@@ -714,12 +750,13 @@ public class PreviewService : IPreviewService
     /// <param name="targetFramework">TFM for the temp project.</param>
     /// <param name="nugetConfigPath">Optional path to a NuGet.Config file passed to <c>dotnet restore</c> via <c>--configfile</c>. Null uses the default config resolution.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Tuple of (Added, Changed, Removed, IsApproximate = false).</returns>
-    private static async Task<(
+    /// <returns>Tuple of (Added, Changed, Removed, IsApproximate = false, exec-content map keyed by id|version).</returns>
+    private async Task<(
         List<PackageEntry> Added,
         List<(PackageEntry New, string OldVersion)> Changed,
         List<string> Removed,
-        bool IsApproximate)>
+        bool IsApproximate,
+        IReadOnlyDictionary<string, string[]?> ExecContent)>
     RunExactDeltaAsync(
         string packageId,
         string newVersion,
@@ -789,14 +826,87 @@ public class PreviewService : IPreviewService
                 }
             }
 
+            // Scan added/changed packages for executable content while the temp cache still exists.
+            var scanTargets = added.Concat(changed.Select(c => c.New)).ToList();
+            var execContent = this.ScanExecContent(scanTargets, tempPkgDir);
+
             // Removed detection is not implemented (matches BFS behaviour).
-            return (added, changed, Removed: [], IsApproximate: false);
+            return (added, changed, Removed: [], IsApproximate: false, execContent);
         }
         finally
         {
             TryDeleteDirectory(tempProjectDir);
             TryDeleteDirectory(tempPkgDir);
         }
+    }
+
+    /// <summary>
+    /// Scans the temp package cache for executable content (MSBuild targets / analyzers / tools) for
+    /// each resolved package, returning a map keyed by lowercased id. Reuses the same detector the
+    /// post-restore audit uses so preview and audit agree on the Exec signal.
+    /// </summary>
+    /// <remarks>
+    /// Keyed by id ONLY, not id+version: a resolved graph (or an add/update delta) has a single version
+    /// per id, and the version string stored here (the assets-file resolved version) can differ from the
+    /// registration-API-normalized <see cref="PackageInfo.Version"/> that <see cref="Enrich"/> later holds
+    /// — an id+version key would silently miss on that divergence and drop the exec signal.
+    /// </remarks>
+    /// <param name="packages">The resolved packages to scan.</param>
+    /// <param name="packagesCacheDir">The temp directory that received the downloaded packages.</param>
+    /// <returns>A map from lowercased id to detected exec-content labels (empty array when clean).</returns>
+    private Dictionary<string, string[]?> ScanExecContent(
+        IReadOnlyList<PackageEntry> packages,
+        string packagesCacheDir)
+    {
+        var map = new Dictionary<string, string[]?>(StringComparer.Ordinal);
+
+        foreach (var pkg in packages)
+        {
+            map[PreviewService.ExecKey(pkg.Id)] = this.SecurityAdvisoryService.GetExecutableContent(pkg.Id, pkg.Version, packagesCacheDir);
+        }
+
+        return map;
+    }
+
+    /// <summary>
+    /// Builds the exec-content map key for a package: the lowercased id. Version is deliberately excluded
+    /// (see <see cref="ScanExecContent"/> remarks) so the scan-time and lookup-time version strings cannot
+    /// diverge and cause a silent miss.
+    /// </summary>
+    /// <param name="id">The package identifier.</param>
+    /// <returns>The map key.</returns>
+    private static string ExecKey(string id) =>
+        id.ToLowerInvariant();
+
+    /// <summary>
+    /// Enriches a preview package with the executable content detected in exact mode (if any) and its
+    /// recency gate status. In fast/BFS and private-feed paths the exec map is empty, so exec content
+    /// is left as-is; the recency status is always evaluated from the loaded acknowledgments.
+    /// </summary>
+    /// <param name="info">The package info to enrich.</param>
+    /// <param name="execContent">The exec-content map produced by exact mode (empty for fast/private).</param>
+    /// <param name="trustConfig">The loaded trust configuration.</param>
+    /// <param name="nowUtc">The reference time for the recency window.</param>
+    /// <returns>The enriched package info.</returns>
+    private static PackageInfo Enrich(
+        PackageInfo info,
+        IReadOnlyDictionary<string, string[]?> execContent,
+        TrustConfig trustConfig,
+        DateTimeOffset nowUtc)
+    {
+        string[]? exec = execContent.TryGetValue(PreviewService.ExecKey(info.PackageId), out var e) is true
+            ? e
+            : info.ExecutableContent;
+
+        var recencyStatus = RecencyEvaluator.Evaluate(
+            info.Published,
+            trustConfig.RecentDaysThreshold,
+            nowUtc,
+            trustConfig.TrustedRecent,
+            info.PackageId,
+            info.Version);
+
+        return info with { ExecutableContent = exec, RecencyStatus = recencyStatus };
     }
 
     /// <summary>

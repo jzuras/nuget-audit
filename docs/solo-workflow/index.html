@@ -93,6 +93,7 @@
     <li><a href="../guide/">User Guide</a></li>
     <li><a href="../dependabot/">Dependabot</a></li>
     <li><a href="../policy/">Policy Guide</a></li>
+    <li><a href="../case-study/">Case Study</a></li>
     <li><a href="https://www.nuget.org/packages/nuget-audit" class="nav-cta">Install</a></li>
   </ul>
 </nav>
@@ -115,6 +116,7 @@
         <li><a href="#first-clone">Workflow 1 — first-time clone</a></li>
         <li><a href="#subsequent-pulls">Workflow 2 — subsequent pulls</a></li>
         <li><a href="#reading-output">Reading the audit output</a></li>
+        <li><a href="#build-failed">When a build fails</a></li>
         <li><a href="#vs-git-tools">VS Git tools</a></li>
         <li><a href="#summary">Summary</a></li>
       </ul>
@@ -138,13 +140,13 @@
       still reading the diff.</li>
     </ol>
     <p>
-      In both cases the first restore of a newly downloaded package is safe — MSBuild
-      evaluates the project before downloading, so a brand-new package's
-      <code>.targets</code> are never part of that restore's evaluated graph. But once a
-      package is in the local cache, its <code>.targets</code> can execute on any subsequent
-      restore or build. <strong>Build is the more common trigger in practice.</strong> This
-      means there is always a window after the first restore where you can audit before the
-      next action — but only if you know to look.
+      A newly downloaded package's <code>.targets</code> cannot execute during
+      <code>restore</code> at all — not just the first one. The restore evaluation excludes
+      package imports, so a package has no way to hook the <code>Restore</code> target; its
+      targets only run during a <strong>build</strong>, which re-evaluates the project with
+      those imports included. <strong>Build is the execution trigger.</strong> This means
+      there is always a window after restoring where you can audit before the next build runs
+      the code — but only if you know to look.
     </p>
 
     <h2 id="setup-auto-restore">One-time setup: disable VS auto-restore</h2>
@@ -179,11 +181,18 @@
     </p>
     <p>
       If the team does not use lock files, the sentinel cannot fire on lock file changes.
-      In that case the pre-build target should run <code>--check</code> unconditionally:
+      In that case the pre-build target should run <code>--check</code> unconditionally. Hook
+      <code>BeforeBuild</code> (not <code>Build</code>) so the gate runs <em>before</em> compilation
+      and actually stops the build; <code>--msbuild</code> surfaces findings in the error list and
+      <code>IgnoreExitCode</code> keeps MSBuild from adding a generic "command exited" error on top:
     </p>
     <pre><code>&lt;!-- Directory.Build.targets — personal copy, do not commit if team isn't using this --&gt;
-&lt;Target Name="PersonalAuditGate" BeforeTargets="Build"&gt;
-  &lt;Exec Command="nuget-audit audit --check --path &amp;quot;$(SolutionPath)&amp;quot;" /&gt;
+&lt;Target Name="PersonalAuditGate" BeforeTargets="BeforeBuild"&gt;
+  &lt;Exec Command="nuget-audit audit --check --msbuild --path &amp;quot;$(MSBuildProjectFullPath)&amp;quot;" IgnoreExitCode="true"&gt;
+    &lt;Output TaskParameter="ExitCode" PropertyName="_AuditExit" /&gt;
+  &lt;/Exec&gt;
+  &lt;Error Code="NA0100" Condition="'$(_AuditExit)' != '' And $(_AuditExit) &amp;gt;= 1"
+         Text="nuget-audit blocked the build (exit $(_AuditExit)); review the NA#### error(s) in this build." /&gt;
 &lt;/Target&gt;</code></pre>
     <div class="callout">
       <strong>Keep this file personal</strong>
@@ -314,14 +323,49 @@ nuget-audit audit --path .</code></pre>
         </tr>
         <tr>
           <td>Recently published</td>
-          <td>Any package published within the threshold days</td>
-          <td>Note the package; consider waiting out the detection window before building against it</td>
+          <td>Any package published within the threshold days — <strong>fails the audit</strong> regardless of trust (the recency gate)</td>
+          <td>Review it, then accept the version with <code>nuget-audit trust-recent &lt;id&gt; --version &lt;ver&gt; --note "..."</code>, or wait out the window before building against it</td>
         </tr>
       </tbody>
     </table>
     <p>
       <code>PrivateFeed</code> packages (your org's internal feed) are suppressed by default
       — they are trusted by definition.
+    </p>
+
+    <h2 id="build-failed">When a build fails after a package change</h2>
+    <p>
+      Sometimes the first sign that a package changed is a <strong>failed build</strong> — the
+      pre-build safety net ran <code>nuget-audit audit --check</code> and blocked the build
+      because a package now needs review. Run the full audit to see what it caught:
+    </p>
+    <pre><code>nuget-audit audit --path .</code></pre>
+    <p>
+      The usual verdict is <code>VersionChanged</code>: a package you previously trusted is now
+      at a version you have not reviewed.
+    </p>
+
+    <div class="callout danger">
+      <strong>Do not just add the new version to TrustConfig.json to make the build pass.</strong>
+      <p>
+        The flag is the safety net working — it is asking you to review the new version, not to
+        rubber-stamp it. Preview the change first; trust it only if the preview is clean:
+      </p>
+    </div>
+    <pre><code># Re-resolve the changed package in isolation (temp dir — nothing touches your real cache)
+nuget-audit preview-update &lt;ChangedPackage&gt; --version &lt;NewVersion&gt; --path .
+
+# Only if the preview is clean: trust the new version, then re-audit to confirm
+nuget-audit trust-package &lt;ChangedPackage&gt; &lt;NewVersion&gt; --path .
+nuget-audit audit --path .</code></pre>
+    <p>
+      If you did not intend to change that package at all, revert the package reference (and
+      <code>packages.lock.json</code>) instead of trusting anything. If the build failed on a
+      <em>restore</em> error (NU1004, a lock-file mismatch) rather than the audit check, you do
+      not have a verdict to read yet — preview first, then
+      <code>dotnet restore --force-evaluate</code>. The
+      <a href="../zero-trust/#build-failed">zero-trust guide</a> walks through both failure
+      gates in full.
     </p>
 
     <h2 id="vs-git-tools">What about VS Git tools?</h2>

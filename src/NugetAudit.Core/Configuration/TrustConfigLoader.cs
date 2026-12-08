@@ -46,7 +46,7 @@ public class TrustConfigLoader : ITrustConfigLoader
     {
         if (File.Exists(path) is false)
         {
-            return (new TrustConfig([], [], TrustConfigLoader.DefaultRecentDaysThreshold), false);
+            return (new TrustConfig([], [], TrustConfigLoader.DefaultRecentDaysThreshold, []), false);
         }
 
         return (this.Load(path), true);
@@ -69,7 +69,15 @@ public class TrustConfigLoader : ITrustConfigLoader
 
         int threshold = dto.RecentDaysThreshold ?? TrustConfigLoader.DefaultRecentDaysThreshold;
 
-        return new TrustConfig(owners, packages, threshold);
+        TrustedRecentEntry[] recent = (dto.TrustedRecent ?? [])
+            .Select(r => new TrustedRecentEntry(
+                r.Id ?? string.Empty,
+                r.Version ?? string.Empty,
+                r.AcknowledgedOn,
+                r.Note))
+            .ToArray();
+
+        return new TrustConfig(owners, packages, threshold, recent);
     }
 
     #region Private DTOs
@@ -91,6 +99,32 @@ public class TrustConfigLoader : ITrustConfigLoader
         /// <summary>Gets or sets the recent-days threshold for supply chain freshness warnings.</summary>
         [JsonPropertyName("recentDaysThreshold")]
         public int? RecentDaysThreshold { get; init; }
+
+        /// <summary>Gets or sets the recency acknowledgments.</summary>
+        [JsonPropertyName("trustedRecent")]
+        public TrustedRecentEntryDto[]? TrustedRecent { get; init; }
+    }
+
+    /// <summary>
+    /// Internal DTO for deserializing a single trustedRecent acknowledgment entry.
+    /// </summary>
+    private sealed class TrustedRecentEntryDto
+    {
+        /// <summary>Gets or sets the NuGet package identifier.</summary>
+        [JsonPropertyName("id")]
+        public string? Id { get; init; }
+
+        /// <summary>Gets or sets the accepted version string.</summary>
+        [JsonPropertyName("version")]
+        public string? Version { get; init; }
+
+        /// <summary>Gets or sets the date the acceptance was recorded (ISO 8601 yyyy-MM-dd).</summary>
+        [JsonPropertyName("acknowledgedOn")]
+        public string? AcknowledgedOn { get; init; }
+
+        /// <summary>Gets or sets the reviewer's note explaining the acceptance.</summary>
+        [JsonPropertyName("note")]
+        public string? Note { get; init; }
     }
 
     /// <summary>

@@ -23,7 +23,8 @@ public class TrustEvaluatorTests
         return new TrustConfig(
             trustedOwners ?? ["Microsoft"],
             trustedPackages ?? [],
-            14);
+            14,
+            []);
     }
 
     /// <summary>

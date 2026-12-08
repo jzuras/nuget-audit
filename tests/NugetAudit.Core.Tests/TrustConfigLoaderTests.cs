@@ -177,7 +177,8 @@ public sealed class TrustConfigLoaderTests : IDisposable
         var original = new TrustConfig(
             ["Microsoft", "serilog"],
             [new TrustedPackageEntry("SomePackage", "2.0.0")],
-            21);
+            21,
+            [new TrustedRecentEntry("RecentPackage", "3.1.0", "2026-12-03", "reviewed changelog")]);
 
         var saver = new TrustConfigSaver();
         saver.Save(original, path);
@@ -190,6 +191,11 @@ public sealed class TrustConfigLoaderTests : IDisposable
         Assert.Equal("SomePackage", loaded.TrustedPackages[0].Id);
         Assert.Equal("2.0.0", loaded.TrustedPackages[0].Version);
         Assert.Equal(original.RecentDaysThreshold, loaded.RecentDaysThreshold);
+        Assert.Single(loaded.TrustedRecent);
+        Assert.Equal("RecentPackage", loaded.TrustedRecent[0].Id);
+        Assert.Equal("3.1.0", loaded.TrustedRecent[0].Version);
+        Assert.Equal("2026-12-03", loaded.TrustedRecent[0].AcknowledgedOn);
+        Assert.Equal("reviewed changelog", loaded.TrustedRecent[0].Note);
     }
 
     #endregion

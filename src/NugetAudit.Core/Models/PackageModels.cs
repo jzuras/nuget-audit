@@ -21,6 +21,17 @@ namespace NugetAudit.Core.Models;
 /// Detected executable content types: null = not checked (package not in local cache);
 /// empty array = checked, none found; non-empty = found (e.g., "MSBld", "Alyzr", "Tools").
 /// </param>
+/// <param name="Projects">
+/// Display names of the projects in the solution whose dependency closure contains this package
+/// (multi-project provenance). Null when provenance was not captured — e.g. the preview flows,
+/// which resolve a synthetic graph rather than enumerating real projects.
+/// </param>
+/// <param name="RecencyStatus">
+/// The recency gate status for this package: whether its publication date falls within the configured
+/// recency window and, if so, whether the version has been accepted via a <c>trustedRecent</c> entry.
+/// Orthogonal to <see cref="TrustStatus"/>. Defaults to <see cref="Models.RecencyStatus.NotApplicable"/>
+/// when not evaluated (e.g. before the recency gate runs).
+/// </param>
 public record PackageInfo(
     string PackageId,
     string Version,
@@ -36,7 +47,9 @@ public record PackageInfo(
     bool IsDeprecated,
     bool HasVulnerabilities,
     DependencyType DependencyType,
-    string[]? ExecutableContent
+    string[]? ExecutableContent,
+    string[]? Projects = null,
+    RecencyStatus RecencyStatus = RecencyStatus.NotApplicable
 );
 
 /// <summary>

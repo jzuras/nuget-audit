@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Case Study: If the Microsoft Hack Had Hit NuGet — nuget-audit</title>
+  <style>
+    :root {
+      --color-bg: #ffffff;
+      --color-bg-alt: #f8f9fa;
+      --color-bg-dark: #1a1a2e;
+      --color-text: #212529;
+      --color-text-muted: #6c757d;
+      --color-accent: #0d6efd;
+      --color-accent-dark: #0a58ca;
+      --color-border: #dee2e6;
+      --color-code-bg: #f1f3f5;
+      --color-success: #198754;
+      --color-warning: #fd7e14;
+      --color-danger: #dc3545;
+      --font-sans: system-ui, -apple-system, sans-serif;
+      --font-mono: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+      --radius: 6px;
+      --shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: var(--font-sans); color: var(--color-text); background: var(--color-bg); line-height: 1.6; }
+    a { color: var(--color-accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    nav { background: var(--color-bg-dark); padding: 0 2rem; display: flex; align-items: center; justify-content: space-between; height: 56px; }
+    nav .brand { color: #fff; font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
+    nav .brand span { color: #60a5fa; }
+    nav ul { list-style: none; display: flex; gap: 1.5rem; }
+    nav ul a { color: #cbd5e1; font-size: 0.9rem; }
+    nav ul a:hover { color: #fff; text-decoration: none; }
+    nav .nav-cta { background: var(--color-accent); color: #fff !important; padding: 0.35rem 1rem; border-radius: var(--radius); font-size: 0.85rem; font-weight: 600; }
+
+    .page-header { background: var(--color-bg-dark); color: #fff; padding: 3rem 2rem 2.5rem; }
+    .page-header .breadcrumb { font-size: 0.85rem; color: #64748b; margin-bottom: 0.75rem; }
+    .page-header .breadcrumb a { color: #60a5fa; }
+    .page-header h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 800; letter-spacing: -0.03em; margin-bottom: 0.75rem; }
+    .page-header p { color: #94a3b8; max-width: 640px; font-size: 1.05rem; }
+
+    .layout { display: grid; grid-template-columns: 220px 1fr; gap: 0; max-width: 1100px; margin: 0 auto; padding: 2rem; }
+    @media (max-width: 768px) { .layout { grid-template-columns: 1fr; } .sidebar { display: none; } }
+
+    .sidebar { position: sticky; top: 1rem; align-self: start; padding-right: 2rem; }
+    .sidebar nav ul { display: block; }
+    .sidebar nav { background: none; padding: 0; height: auto; display: block; }
+    .sidebar-title { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--color-text-muted); margin-bottom: 0.5rem; }
+    .sidebar ul { list-style: none; }
+    .sidebar ul li { margin-bottom: 0.1rem; }
+    .sidebar ul a { color: var(--color-text-muted); font-size: 0.875rem; display: block; padding: 0.25rem 0.5rem; border-radius: 4px; }
+    .sidebar ul a:hover { color: var(--color-accent); background: var(--color-bg-alt); text-decoration: none; }
+    .sidebar ul li.section-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: #adb5bd; padding: 0.75rem 0.5rem 0.15rem; letter-spacing: 0.06em; }
+
+    .content h2 { font-size: 1.6rem; font-weight: 700; letter-spacing: -0.02em; margin: 2.5rem 0 0.75rem; padding-top: 1rem; border-top: 1px solid var(--color-border); }
+    .content h2:first-child { border-top: none; margin-top: 0; }
+    .content h3 { font-size: 1.15rem; font-weight: 600; margin: 1.75rem 0 0.5rem; }
+    .content h4 { font-size: 1rem; font-weight: 600; margin: 1.25rem 0 0.4rem; color: var(--color-text-muted); }
+    .content p { margin-bottom: 0.9rem; }
+    .content ul, .content ol { margin: 0.5rem 0 0.9rem 1.5rem; }
+    .content li { margin-bottom: 0.3rem; }
+    code { font-family: var(--font-mono); font-size: 0.875em; background: var(--color-code-bg); padding: 0.15em 0.4em; border-radius: 3px; }
+    pre { background: #1e293b; color: #e2e8f0; border-radius: var(--radius); padding: 1.25rem; overflow-x: auto; margin: 0.75rem 0 1.25rem; }
+    pre code { background: none; padding: 0; font-size: 0.85rem; line-height: 1.6; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; margin: 0.75rem 0 1.25rem; }
+    th { background: var(--color-bg-alt); text-align: left; padding: 0.6rem 0.9rem; font-weight: 600; border-bottom: 2px solid var(--color-border); }
+    td { padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--color-border); vertical-align: top; }
+    .callout { border-left: 4px solid var(--color-accent); background: #eff6ff; padding: 0.9rem 1.1rem; border-radius: 0 var(--radius) var(--radius) 0; margin: 1rem 0 1.25rem; }
+    .callout.warning { border-color: var(--color-warning); background: #fff8f0; }
+    .callout.danger { border-color: var(--color-danger); background: #fff5f5; }
+    .callout p { margin: 0 0 0.5rem; font-size: 0.9rem; }
+    .callout p:last-child { margin-bottom: 0; }
+    .callout strong { display: block; margin-bottom: 0.2rem; }
+
+    .dev-card { border: 1px solid var(--color-border); border-radius: var(--radius); padding: 1.25rem 1.4rem; margin: 1.25rem 0; box-shadow: var(--shadow); }
+    .dev-card h3 { margin-top: 0; }
+    .dev-card .verdict { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; padding: 0.2rem 0.6rem; border-radius: 999px; display: inline-block; margin-bottom: 0.6rem; }
+    .dev-card.bad { border-left: 4px solid var(--color-danger); }
+    .dev-card.bad .verdict { background: #f8d7da; color: #58151c; }
+    .dev-card.good { border-left: 4px solid var(--color-success); }
+    .dev-card.good .verdict { background: #d1e7dd; color: #0a3622; }
+    .dev-card.warn { border-left: 4px solid var(--color-warning); }
+    .dev-card.warn .verdict { background: #fff3cd; color: #664d03; }
+
+    footer { background: var(--color-bg-dark); color: #64748b; text-align: center; padding: 2rem; font-size: 0.85rem; margin-top: 3rem; }
+    footer p { color: inherit; }
+    footer a { color: #94a3b8; }
+  </style>
+</head>
+<body>
+
+<nav>
+  <a href="../" class="brand">nuget<span>-audit</span></a>
+  <ul>
+    <li><a href="../zero-trust/">Zero-Trust Workflow</a></li>
+    <li><a href="../solo-workflow/">Solo Dev</a></li>
+    <li><a href="../guide/">User Guide</a></li>
+    <li><a href="../dependabot/">Dependabot</a></li>
+    <li><a href="../policy/">Policy Guide</a></li>
+    <li><a href="../case-study/" style="color:#fff">Case Study</a></li>
+    <li><a href="https://www.nuget.org/packages/nuget-audit" class="nav-cta">Install</a></li>
+  </ul>
+</nav>
+
+<div class="page-header">
+  <div class="breadcrumb"><a href="../">nuget-audit</a> / Case Study</div>
+  <h1>If the Microsoft Hack Had Hit NuGet</h1>
+  <p>A real November 2026 supply-chain attack, replayed as a .NET scenario — and
+  three developers who meet the same malicious package with very different results.</p>
+</div>
+
+<div class="layout">
+  <aside class="sidebar">
+    <div class="sidebar-title">On this page</div>
+    <nav>
+      <ul>
+        <li><a href="#what-happened">What actually happened</a></li>
+        <li><a href="#not-immune">Why .NET is not immune</a></li>
+        <li class="section-label">Three developers</li>
+        <li><a href="#dev1">1 — No guardrails</a></li>
+        <li><a href="#dev2">2 — Zero-trust workflow</a></li>
+        <li><a href="#dev3">3 — The middle ground</a></li>
+        <li class="section-label">The mechanics</li>
+        <li><a href="#not-trust">What really saved Developer 3</a></li>
+        <li><a href="#two-gates">What "stopped" means</a></li>
+        <li><a href="#cache">Cleaning the cache</a></li>
+        <li><a href="#lesson">The lesson</a></li>
+      </ul>
+    </nav>
+  </aside>
+
+  <div class="content">
+
+    <h2 id="what-happened">What actually happened</h2>
+    <p>
+      In August 2026, Microsoft tightened NuGet publishing security — shorter-lived nuget.org API keys
+      and a push toward Trusted Publishing. Both are real improvements, worth adopting. But they harden
+      the front door; they say nothing about what a legitimate publishing path does once someone is
+      behind it. In November 2026, two malicious versions of Microsoft's own Agent Framework were published
+      to PyPI through a subverted Microsoft publishing path. The payload ran on every Python start —
+      not only when the framework was imported — and swept credentials off developer machines and
+      build pipelines: Azure identities, Azure DevOps and GitHub Actions credentials, Git credential
+      stores, Docker and npm config, and application <code>.env</code> files.
+    </p>
+    <p>
+      The response was fast. Automated supply-chain monitors flagged the first malicious version
+      within minutes, and it was quarantined in about half an hour. A second version went up minutes
+      later and was contained inside an hour. But "fast" is not "instant" — both versions shipped,
+      and anyone whose pipeline restored in that window already had the payload on disk. How the
+      attacker obtained publish access to the official project was still unresolved in public
+      reporting.
+    </p>
+    <p>
+      It landed on Python. But a trusted-publisher relationship turned against its own consumers is
+      ecosystem-agnostic, and the credentials it stole — NuGet publishing tokens among them — reach
+      straight into the .NET supply chain. So the rest of this case study makes it hypothetical:
+      <strong>same compromise, but the malicious versions are NuGet packages your .NET solution
+      already depends on.</strong>
+    </p>
+
+    <h2 id="not-immune">Why .NET is not immune</h2>
+    <p>
+      The most common reassurance about .NET is half true: <em>"NuGet doesn't run install scripts, so
+      we're safe."</em> NuGet genuinely has no install-time hook — there is no <code>postinstall</code>,
+      no <code>setup.py</code> equivalent. A package's <strong>only</strong> restore/build-time
+      execution surface is the MSBuild <code>.props</code>/<code>.targets</code> it ships. That surface
+      is real, and it is narrow.
+    </p>
+    <p>Two facts about that surface decide the whole story:</p>
+    <ul>
+      <li>
+        <strong>Those targets run during <em>build</em>, never during <code>restore</code>.</strong>
+        <code>dotnet build</code> is <code>dotnet msbuild -restore</code> — it restores first, then
+        builds. Restore evaluates the project in isolation with the global property
+        <code>ExcludeRestorePackageImports=true</code>, which strips package-provided
+        <code>.props</code>/<code>.targets</code> out of the restore graph entirely. A referenced
+        package simply has no way to hook restore. The build phase is a <em>separate, second
+        evaluation</em> that does import them — and that is where any malicious target fires.
+      </li>
+      <li>
+        <strong>Restore still downloads the package.</strong> Even though restore cannot execute the
+        package, it extracts the bytes into your global package cache
+        (<code>~/.nuget/packages/&lt;id&gt;/&lt;version&gt;</code>), positioned for the next build to
+        import.
+      </li>
+    </ul>
+    <p>
+      So the threat model is simple: <strong>a poisoned NuGet package doesn't need you to call it. It
+      needs you to build.</strong> Now watch the same malicious update reach three developers.
+    </p>
+
+    <h2 id="dev1">Developer 1 — no guardrails</h2>
+    <div class="dev-card bad">
+      <span class="verdict">Compromised</span>
+      <p>
+        No lock file, no pre-build gate, no audit. A package needs updating — the developer bumps the
+        version (or Dependabot does it overnight) and hits build. Restore pulls the malicious version
+        into the global cache; the build phase imports its <code>.targets</code>, and the credential
+        stealer runs. Tokens gone.
+      </p>
+      <p style="margin-top:0.6rem">
+        And the damage outlives the build: the poisoned bytes now sit in the machine-wide cache, ready
+        to fire again on the next build of any project that resolves to that version.
+      </p>
+    </div>
+
+    <h2 id="dev2">Developer 2 — the zero-trust workflow</h2>
+    <div class="dev-card good">
+      <span class="verdict">Clean</span>
+      <p>
+        Never edits a version and restores blind. Previews the change first:
+      </p>
+      <pre><code>nuget-audit preview-update &lt;Package&gt; --version &lt;New&gt; --path .</code></pre>
+      <p>
+        <code>preview-update</code> resolves the real dependency graph by running an actual
+        <code>dotnet restore</code> — but into a <strong>throwaway temp cache it deletes afterward</strong>,
+        with its own isolated project so your CPM and <code>RestoreLockedMode</code> settings don't
+        interfere. Nothing touches your real global cache. It reads the resolved graph from
+        <code>project.assets.json</code> and <em>never builds</em> — so it inspects the exact set of
+        packages that would install without ever entering the one phase where package code can run.
+      </p>
+      <p style="margin-top:0.6rem">
+        The output flags the version change, the recent-publish warning, and whether the new version —
+        or anything new it drags in — ships executable content at all: an MSBuild target, a Roslyn
+        analyzer, a tool. (That last signal is informational — plenty of legitimate packages ship
+        analyzers — but on a freshly published version from an unexpected source it is exactly the
+        thing to stop and look at.) The red flags are right there, before anything is trusted, cached,
+        or built. The malicious bytes never land on the machine, and nothing ever executes.
+      </p>
+    </div>
+
+    <h2 id="dev3">Developer 3 — the middle ground</h2>
+    <div class="dev-card warn">
+      <span class="verdict">Stopped, but not clean</span>
+      <p>
+        Has <code>nuget-audit</code> wired into the build as a pre-build gate (via
+        <code>Directory.Build.targets</code> from <code>nuget-audit init</code>), but got lazy and
+        skipped the preview. Edited the version, restored, built.
+      </p>
+      <p style="margin-top:0.6rem">
+        The build fails — but pay attention to <em>why</em>, because it is not the reason most people
+        assume. The credential stealer is stopped. But stopping execution is not the same as cleaning
+        the machine, and that gap is the second half of the story.
+      </p>
+    </div>
+    <p>
+      Developer 3 is the interesting case, and the rest of this study is about the two things that
+      happen to them: the gate that saves them (not the one they'd expect), and the cleanup the save
+      still leaves behind.
+    </p>
+
+    <h2 id="not-trust">What really saved Developer 3 — and it isn't trust</h2>
+    <p>
+      Here is the trap, and it is one I nearly fell into with my own tool. In this scenario Microsoft
+      is a <strong>trusted owner</strong>. The trust check alone would wave the update straight
+      through — that is the whole point of trusting an owner. If trust were the only gate, Developer 3
+      would collapse into Developer 1.
+    </p>
+    <p>
+      What stops the build is a separate guard: the <strong>recency gate</strong>, which surfaces in
+      the build as error <code>NA0004</code>. Any version published inside the detection window
+      (14 days by default) <strong>fails the build</strong> until you explicitly review and accept it —
+      <em>regardless of how trusted the publisher is</em>. A brand-new version from a fully verified
+      owner is precisely the case the recency gate exists for.
+    </p>
+    <div class="callout">
+      <strong>Why a trusted owner is not enough on a fresh version.</strong>
+      <p>
+        Account compromise, insider threat, and build-pipeline compromise do not respect the verified
+        flag. A verified <code>Microsoft.*</code> package published two days ago carries more risk
+        than one published six months ago. The November attack is the proof: the packages came
+        through Microsoft's own publishing path. Trust tells you <em>who</em> published; it cannot
+        tell you whether <em>this release</em> is the one that got subverted.
+      </p>
+    </div>
+    <p>
+      And the gate fails early. The pre-build target hooks <code>BeforeBuild</code>, so it runs
+      <em>before the project compiles</em> — the build stops before any DLL is produced, which means
+      the package's MSBuild targets never get the chance to execute. That is the concrete guarantee:
+      not "we caught it eventually," but "nothing was built, so nothing ran."
+    </p>
+    <p>
+      The real timeline backs the whole approach up. The November attack was flagged in minutes and
+      gone in under an hour; a 14-day hold would have sailed clear past the entire incident. Waiting
+      out the window is cheap, and the attacks that reach your build almost never survive two weeks of
+      public scrutiny. When Developer 3 is ready, they review the change with
+      <code>preview-update</code> and either accept it deliberately with
+      <code>trust-recent &lt;id&gt; --version &lt;ver&gt; --note "…"</code> or simply wait for the
+      version to age out of the window.
+    </p>
+
+    <h2 id="two-gates">What "stopped" actually means</h2>
+    <p>
+      "The build failed and saved me" is the right instinct about execution, but it hides an important
+      distinction. There are two enforcement gates in this workflow, and they fail for different
+      reasons and at different moments:
+    </p>
+    <table>
+      <thead>
+        <tr><th>Gate</th><th>What it is</th><th>When it fires</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Gate A</strong></td>
+          <td><code>dotnet restore</code> under <code>RestoreLockedMode=true</code> — the lock file is
+          out of date (<code>NU1004</code>)</td>
+          <td>During restore, before any audit verdict exists</td>
+        </tr>
+        <tr>
+          <td><strong>Gate B</strong></td>
+          <td>The pre-build <code>nuget-audit audit --check</code> gate</td>
+          <td>After restore has already succeeded, before the project compiles</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      Developer 3 hit <strong>Gate B</strong>: the lock file got regenerated (a manual
+      <code>--force-evaluate</code>, or the VS NuGet Package Manager, which restores and updates the
+      lock file the moment you select a version), so restore <em>succeeded</em> with the malicious
+      version, and the pre-build check then failed on it. That ordering matters, because it is exactly
+      why the next section exists.
+    </p>
+    <div class="callout warning">
+      <strong>The subtlety: when do the bytes reach disk?</strong>
+      <p>
+        A <strong>Gate B</strong> failure always runs after a successful restore — so the package is
+        already extracted into the real global cache. No code ran; the bytes are present.
+      </p>
+      <p>
+        A <strong>Gate A</strong> failure depends on the cause. A signature/trust rejection under
+        NuGet package signing (<code>&lt;trustedSigners&gt;</code>) is validated <em>before</em> the
+        package is extracted to the cache, so a rejected package's files never reach disk at all. A
+        <code>RestoreLockedMode</code> lock mismatch, by contrast, can abort <em>after</em> the
+        download — so treat it like Gate B for cleanup purposes.
+      </p>
+    </div>
+    <p>
+      This is also why package signing is a worthwhile companion to the recency gate: a signature
+      breaks if a new owner signs with a different key, giving you cryptographic ownership-transfer
+      detection that aborts before the bytes are ever cached — independent of the recency window.
+    </p>
+
+    <h2 id="cache">Cleaning the cache — the step Developer 3 can't skip</h2>
+    <p>
+      So Developer 3's build is stopped and nothing executed. But "stopped" is not "clean." Because
+      restore succeeded, the malicious package is sitting in
+      <code>~/.nuget/packages/&lt;id&gt;/&lt;version&gt;</code>. It is inert — until something
+      <em>resolves to that exact version</em> and builds. That can happen three ways:
+    </p>
+    <ul>
+      <li>A direct reference to that exact version.</li>
+      <li>A transitive dependency whose graph resolves to it.</li>
+      <li>A floating/range reference (<code>1.26.*</code>, <code>[1.26.0,)</code>) that selects it —
+      though floating versions are resolved from the <em>feed's</em> version list, not your cache, so
+      if the bad version was already quarantined on nuget.org a fresh resolve generally won't pick it;
+      a stale lock file or cached feed metadata is the edge case.</li>
+    </ul>
+    <p>
+      The reassuring half of that: the cache is <strong>per-version</strong>. A project pinned to an
+      older version imports that older version's folder and never touches the poisoned one next to it.
+      So an unprotected project elsewhere on the machine is only at risk if it resolves to the
+      <em>same</em> malicious version.
+    </p>
+    <p>
+      The action: after a Gate B failure on a package you do not intend to keep, <strong>purge it from
+      the cache</strong> rather than only reverting the package reference —
+    </p>
+    <pre><code># Remove just the offending version
+rm -rf ~/.nuget/packages/&lt;id&gt;/&lt;version&gt;
+
+# …or clear the whole global-packages cache
+dotnet nuget locals global-packages --clear</code></pre>
+    <p>
+      This is the one extra step Developers 1 and 2 never needed — Developer 1 because they were
+      already compromised, Developer 2 because the bytes never reached the real cache in the first
+      place.
+    </p>
+
+    <h2 id="lesson">The lesson: this is why the zero-trust workflow exists</h2>
+    <p>
+      Line the three up and the point is hard to miss. Developer 1 ran the payload. Developer 3 stopped
+      the payload but still had to scrub their machine. <strong>Developer 2 is the only one who never
+      put the bytes on disk at all</strong> — because the guardrail that protected them wasn't a build
+      failing at the right moment, it was a preview that resolved and inspected the change before
+      anything was trusted, cached, or built.
+    </p>
+    <p>
+      That is the entire case for the workflow. A failing build is a backstop, and a good one — but it
+      is a backstop, not a guardrail. It stops execution; it does not keep the poison off your disk,
+      and it only helps the projects that actually have the gate wired in. The zero-trust workflow puts
+      the review <em>before</em> the download, every time, so the question is never "did the build fail
+      early enough?" but "did anything untrusted ever reach this machine?" — and the answer stays no.
+    </p>
+    <div class="callout">
+      <strong>Put Developer 2's workflow in place.</strong>
+      <p>
+        The full team workflow — new projects, package updates, cloning, pulling a teammate's change,
+        CI/CD, Visual Studio pre-build enforcement, Dependabot, and where the policy can break down —
+        is in the <a href="../zero-trust/">zero-trust workflow guide</a>. Individual developers on
+        teams that haven't adopted it yet should start with the
+        <a href="../solo-workflow/">solo dev workflow</a>.
+      </p>
+    </div>
+
+  </div><!-- .content -->
+</div><!-- .layout -->
+
+<footer>
+  <p>Copyright &copy; 2026 James Zuras. &nbsp; &nbsp;
+  <a href="https://www.nuget.org/packages/nuget-audit">NuGet.org</a></p>
+</footer>
+
+</body>
+</html>

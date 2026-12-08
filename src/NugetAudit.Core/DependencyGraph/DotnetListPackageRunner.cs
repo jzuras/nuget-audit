@@ -186,16 +186,25 @@ public static class DotnetListPackageRunner
     /// Deduplicates packages from all projects and frameworks.
     /// Key = <c>id.ToLowerInvariant()|resolvedVersion</c>.
     /// Direct dependencies take precedence over transitives across all frameworks.
+    /// Each entry also records the set of projects whose closure contains the package
+    /// (multi-project provenance), unioned across every project and framework.
     /// </summary>
     /// <param name="output">The deserialized dotnet list package output.</param>
     /// <returns>A read-only list of unique <see cref="PackageListEntry"/> records.</returns>
     internal static IReadOnlyList<PackageListEntry> DeduplicatePackages(DotnetListOutput output)
     {
-        var packages = new Dictionary<string, PackageListEntry>(StringComparer.Ordinal);
+        // Resolved identity + dependency type per package; Direct wins over Transitive.
+        var types = new Dictionary<string, (string Id, string Version, DependencyType Type)>(StringComparer.Ordinal);
 
-        // First pass: all Direct (top-level) packages — they always win.
+        // Set of project display names that pull each package, keyed identically. Provenance is
+        // recorded for both direct and transitive appearances so the union is complete.
+        var provenance = new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal);
+
+        // First pass: all Direct (top-level) packages — they always win on dependency type.
         foreach (var project in output.Projects)
         {
+            string projectName = GetProjectDisplayName(project.Path);
+
             foreach (var framework in project.Frameworks)
             {
                 if (framework.TopLevelPackages is null)
@@ -206,14 +215,18 @@ public static class DotnetListPackageRunner
                 foreach (var pkg in framework.TopLevelPackages)
                 {
                     string key = BuildKey(pkg.Id, pkg.ResolvedVersion);
-                    packages[key] = new PackageListEntry(pkg.Id, pkg.ResolvedVersion, DependencyType.Direct);
+                    types[key] = (pkg.Id, pkg.ResolvedVersion, DependencyType.Direct);
+                    AddProvenance(provenance, key, projectName);
                 }
             }
         }
 
-        // Second pass: Transitive packages — only add if not already present as Direct.
+        // Second pass: Transitive packages — set the type only if not already present as Direct,
+        // but always record provenance (a package can be transitive in projects where it is not direct).
         foreach (var project in output.Projects)
         {
+            string projectName = GetProjectDisplayName(project.Path);
+
             foreach (var framework in project.Frameworks)
             {
                 if (framework.TransitivePackages is null)
@@ -225,16 +238,58 @@ public static class DotnetListPackageRunner
                 {
                     string key = BuildKey(pkg.Id, pkg.ResolvedVersion);
 
-                    if (packages.ContainsKey(key) is false)
+                    if (types.ContainsKey(key) is false)
                     {
-                        packages[key] = new PackageListEntry(
-                            pkg.Id, pkg.ResolvedVersion, DependencyType.Transitive);
+                        types[key] = (pkg.Id, pkg.ResolvedVersion, DependencyType.Transitive);
                     }
+
+                    AddProvenance(provenance, key, projectName);
                 }
             }
         }
 
-        return [.. packages.Values];
+        var result = new List<PackageListEntry>(types.Count);
+
+        foreach (var (key, value) in types)
+        {
+            IReadOnlyList<string> projects = provenance.TryGetValue(key, out var set) is true
+                ? [.. set]
+                : [];
+            result.Add(new PackageListEntry(value.Id, value.Version, value.Type, projects));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Records that a project pulls the package identified by <paramref name="key"/>.
+    /// Creates the project set on first use. Names are compared case-insensitively.
+    /// </summary>
+    /// <param name="provenance">The key-to-project-set map being built.</param>
+    /// <param name="key">The deduplication key for the package.</param>
+    /// <param name="projectName">The display name of the project to record.</param>
+    private static void AddProvenance(
+        Dictionary<string, SortedSet<string>> provenance, string key, string projectName)
+    {
+        if (provenance.TryGetValue(key, out var set) is false)
+        {
+            set = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+            provenance[key] = set;
+        }
+
+        set.Add(projectName);
+    }
+
+    /// <summary>
+    /// Derives a short, human-readable project name from its full file path (the file name
+    /// without extension). Falls back to the raw path when a name cannot be extracted.
+    /// </summary>
+    /// <param name="projectPath">The absolute path to the project file.</param>
+    /// <returns>The display name for the project.</returns>
+    private static string GetProjectDisplayName(string projectPath)
+    {
+        string name = Path.GetFileNameWithoutExtension(projectPath);
+        return string.IsNullOrEmpty(name) is true ? projectPath : name;
     }
 
     /// <summary>

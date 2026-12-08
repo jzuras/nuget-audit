@@ -18,6 +18,7 @@ public class TrustConfigSaver : ITrustConfigSaver
     private static JsonSerializerOptions JsonOptions { get; } = new()
     {
         WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
     /// <inheritdoc />
@@ -29,7 +30,10 @@ public class TrustConfigSaver : ITrustConfigSaver
             config.TrustedPackages
                 .Select(p => new TrustedPackageEntryDto(p.Id, p.Version))
                 .ToArray(),
-            config.RecentDaysThreshold);
+            config.RecentDaysThreshold,
+            config.TrustedRecent
+                .Select(r => new TrustedRecentEntryDto(r.Id, r.Version, r.AcknowledgedOn, r.Note))
+                .ToArray());
 
         string json = JsonSerializer.Serialize(dto, TrustConfigSaver.JsonOptions);
 
@@ -62,20 +66,64 @@ public class TrustConfigSaver : ITrustConfigSaver
         [JsonPropertyName("recentDaysThreshold")]
         public int RecentDaysThreshold { get; }
 
+        /// <summary>Gets the recency acknowledgments.</summary>
+        [JsonPropertyName("trustedRecent")]
+        public TrustedRecentEntryDto[] TrustedRecent { get; }
+
         /// <summary>
         /// Initializes a new instance of the <see cref="TrustConfigDto"/> class.
         /// </summary>
         /// <param name="trustedOwners">The trusted owner account names.</param>
         /// <param name="trustedPackages">The explicitly trusted package entries.</param>
         /// <param name="recentDaysThreshold">The recent-days threshold.</param>
+        /// <param name="trustedRecent">The recency acknowledgments.</param>
         public TrustConfigDto(
             string[] trustedOwners,
             TrustedPackageEntryDto[] trustedPackages,
-            int recentDaysThreshold)
+            int recentDaysThreshold,
+            TrustedRecentEntryDto[] trustedRecent)
         {
             this.TrustedOwners = trustedOwners;
             this.TrustedPackages = trustedPackages;
             this.RecentDaysThreshold = recentDaysThreshold;
+            this.TrustedRecent = trustedRecent;
+        }
+    }
+
+    /// <summary>
+    /// Internal DTO for serializing a single trustedRecent acknowledgment entry in camelCase format.
+    /// </summary>
+    private sealed class TrustedRecentEntryDto
+    {
+        /// <summary>Gets the NuGet package identifier.</summary>
+        [JsonPropertyName("id")]
+        public string Id { get; }
+
+        /// <summary>Gets the accepted version string.</summary>
+        [JsonPropertyName("version")]
+        public string Version { get; }
+
+        /// <summary>Gets the date the acceptance was recorded (ISO 8601 yyyy-MM-dd); null when unspecified.</summary>
+        [JsonPropertyName("acknowledgedOn")]
+        public string? AcknowledgedOn { get; }
+
+        /// <summary>Gets the reviewer's note explaining the acceptance; null when unspecified.</summary>
+        [JsonPropertyName("note")]
+        public string? Note { get; }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="TrustedRecentEntryDto"/> class.
+        /// </summary>
+        /// <param name="id">The NuGet package identifier.</param>
+        /// <param name="version">The accepted version string.</param>
+        /// <param name="acknowledgedOn">The date the acceptance was recorded.</param>
+        /// <param name="note">The reviewer's note explaining the acceptance.</param>
+        public TrustedRecentEntryDto(string id, string version, string? acknowledgedOn, string? note)
+        {
+            this.Id = id;
+            this.Version = version;
+            this.AcknowledgedOn = acknowledgedOn;
+            this.Note = note;
         }
     }
 

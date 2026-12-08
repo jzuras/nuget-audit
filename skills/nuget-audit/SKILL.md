@@ -98,9 +98,40 @@ nuget-audit audit --path "<solution-root>"
 
 If packages still appear needing review, repeat Step 2 for the remaining ones.
 
-If `--verbose` output shows recently published packages (within the
-`recentDaysThreshold`), show the list to the user as an informational note —
-these are not failures, just higher-risk due to recency.
+#### Recently published packages (recency gate)
+
+Recency is a **hard gate**, not an informational note. Any package version
+published within `recentDaysThreshold` days (default 14) **fails the audit** —
+the tool exits non-zero — regardless of trust status, even from a trusted
+publisher. Unaccepted recent versions are listed in a *Recently published
+(unaccepted)* section on a plain `audit` run (no `--verbose` needed).
+
+For each unaccepted recent package:
+
+1. Show the user the package, version, and what pulls it in (the audit output
+   lists the dependency chain).
+2. Explain that a freshly published version is the highest-risk window for a
+   supply-chain compromise — a compromised account can push a bad new version
+   of an otherwise-trusted package.
+3. Ask the user whether to accept this specific version now, or wait until it
+   ages past the window. Do not accept on the user's behalf.
+4. If approved, accept it (a `--note` is required and recorded as an audit trail):
+   ```bash
+   nuget-audit trust-recent <id> --version <version> --note "why you accept it" --path "<solution-root>"
+   ```
+   This is network-backed: it always writes a `trustedRecent` acknowledgment, and
+   if the package is not already trusted (by owner or package) it also adds a
+   `trustedPackages` entry so the version passes both the recency and trust gates.
+   The acknowledgment is version-pinned, so it self-expires once that version ages
+   past the window.
+
+To prune acknowledgments that are no longer needed (versions aged past the window,
+or no longer referenced), run:
+```bash
+nuget-audit trust-recent --clean --path "<solution-root>"
+```
+Dangling entries (accepted for recency but the package is still untrusted) are
+flagged, not removed.
 
 ### Step 4 — Implement All Advisories
 
@@ -155,8 +186,9 @@ sentinel file — it must not be committed.
 nuget-audit audit --path "<solution-root>"
 ```
 
-Confirm: 0 packages needing review, 0 vulnerabilities, 0 deprecated, and no
-remaining advisories. Report the summary counts to the user.
+Confirm: 0 packages needing review, 0 unaccepted recently-published packages,
+0 vulnerabilities, 0 deprecated, and no remaining advisories. Report the summary
+counts to the user.
 
 ---
 
@@ -170,6 +202,10 @@ nuget-audit audit --path "<solution-root>"
 
 - If clean: report summary and stop.
 - If packages need review: follow Step 2 above for each new package.
+- If a package fails the recency gate (listed under *Recently published
+  (unaccepted)*): follow the "Recently published packages" subsection under
+  Step 3 — review it with the user and accept the version with `trust-recent`
+  if approved.
 - If advisories appear: implement them (Step 4).
 
 ---
@@ -231,12 +267,55 @@ which requires `--verbose` to list recently published verified packages.
 
 ---
 
+## Executable content (the `Exec` column)
+
+Most NuGet packages are passive libraries — they run only when your code calls
+them. Packages with **executable content** are different: they run
+**automatically during your build, independent of your code.** A compromised
+package with executable content therefore has code execution on the developer's
+machine and in CI, which is why the audit flags it in a dedicated `Exec` column.
+
+The column appears only when at least one package has data to report. Its labels:
+
+| Label | Meaning |
+|-------|---------|
+| `MSBld` | MSBuild `.targets`/`.props` — run during build with full access to the source tree, environment variables, and network. |
+| `Alyzr` | Roslyn analyzer — runs **inside the compiler** on every build. |
+| `Tools` | .NET CLI tools bundled with the package. |
+| `-` | The package was inspected in the local cache and has **no** executable content (confirmed clean). |
+| `?` | The package was **not** in the local cache, so its content could not be inspected. Do not read this as "clean" — it means "unknown." |
+
+Multiple labels can appear together (e.g. `MSBld,Alyzr`). Exact-mode
+`preview-restore` / `preview-update` also surface these labels on added/changed
+packages, so a newly introduced build-time execution surface is visible before
+you restore or update.
+
+**What to tell the user when a package shows exec content:**
+
+1. Executable content is **not inherently malicious** — most build-tooling
+   packages (test SDKs, source generators, analyzers) legitimately ship it.
+2. But it widens the trust surface: a bad version of this package runs code at
+   build time, not just when called. Treat it with extra care.
+3. Before trusting or updating such a package, verify its trust status, confirm
+   the publisher, and consider whether the package is truly necessary — especially
+   when the `Exec` content is newly introduced by a version change.
+
+For the full explanation, run `nuget-audit explain exec-content`.
+
+---
+
 ## Key Behaviors
 
 - **Never assume trust** — always ask the user before adding any entry to
-  `trustedPackages`.
+  `trustedPackages` or accepting a recent version with `trust-recent`.
+- **Recency is a hard gate, not a warning** — a version within
+  `recentDaysThreshold` fails the audit until the user explicitly accepts it via
+  `trust-recent`; never describe recent packages as "not failures."
 - **Unverified packages require explicit justification** — run `dotnet nuget why`
   and show the chain before asking.
+- **Executable content widens the trust surface** — when a package shows an
+  `Exec` label (`MSBld`/`Alyzr`/`Tools`), tell the user it runs code at build
+  time; a `?` means "not inspected," not "clean." See the Exec-column section.
 - **Follow the tool's printed instructions** — `nuget-audit init` and
   `nuget-audit explain <topic>` print authoritative next steps for the installed
   version; follow them rather than relying solely on this skill's static content.

@@ -79,10 +79,13 @@ published — by the community, security researchers, or automated scanning. Thi
 defensible window: **a version in the ecosystem for weeks without incident is meaningfully
 safer than one published yesterday.**
 
-`nuget-audit` flags any package version published within `recentDaysThreshold` days
-(default: 14) regardless of trust status. A verified `Microsoft.*` package published two
-days ago carries more risk than one published six months ago — account compromise, insider
-threat, and build pipeline compromise do not respect the verified flag.
+`nuget-audit` **fails the audit** for any package version published within `recentDaysThreshold`
+days (default: 14) regardless of trust status — a verified `Microsoft.*` package published two
+days ago carries more risk than one published six months ago, and account compromise, insider
+threat, and build pipeline compromise do not respect the verified flag. The version stays blocked
+until it ages past the window, or until you review it and record an explicit acceptance with
+[`nuget-audit trust-recent`](#trust-recent) (written to the `trustedRecent` section of
+`TrustConfig.json`, where it self-expires once the version leaves the window).
 
 **This is also why Dependabot requires extra caution.** It can open and auto-merge an
 update PR for a newly published version within hours — well inside the detection window,
@@ -184,9 +187,17 @@ packages you have broad confidence in across the entire catalog.
 A version change re-flags the package for review. Use this for unverified publishers and
 for verified publishers where you want explicit review of each update.
 
-**`recentDaysThreshold`** — versions published within this many days are flagged as higher
-supply chain risk regardless of trust status. Default: 14. A *Recently published* section
-appears at the bottom of audit output listing any packages within the window.
+**`recentDaysThreshold`** — versions published within this many days **fail the audit** (the
+recency gate) regardless of trust status. Default: 14. A *Recently published* section appears
+at the bottom of audit output listing packages within the window, split into those that still
+need acceptance and those already accepted. Accept a specific version with
+[`trust-recent`](#trust-recent); accepted versions are recorded in the `trustedRecent` array
+below.
+
+**`trustedRecent`** — explicit acceptances of recently-published versions (`{ "id", "version",
+"acknowledgedOn", "note" }`). Each entry is version-pinned, so it self-expires in effect once its
+version ages past the window. Managed by [`trust-recent`](#trust-recent); run
+`nuget-audit trust-recent --clean` to prune entries that are no longer needed.
 
 Edit directly, or use the CLI:
 
@@ -211,6 +222,33 @@ you use broadly. Use `trustedPackages` for everything else, including verified p
 where you want to review each version change explicitly. This is the more conservative,
 zero-trust default.
 
+<a id="trust-recent"></a>
+**Accepting a recently-published version (`trust-recent`):** The recency gate fails the audit for
+any version published within `recentDaysThreshold` days, even from a trusted publisher. When you
+have reviewed such a version and decide to proceed before the window passes, accept it explicitly:
+
+```bash
+nuget-audit trust-recent <id> --version <version> --note "why you accept it" --path .
+```
+
+A `--note` is **required** — it is recorded as an audit trail. The command evaluates the package
+against nuget.org: it always writes a `trustedRecent` acknowledgment, and if the package is not
+already trusted (by owner or package) it also adds a `trustedPackages` entry, so one command makes
+the version pass both the recency and trust gates. The acknowledgment is version-pinned and
+self-expires in effect once the version ages past the window. Prune no-longer-needed
+acknowledgments with:
+
+```bash
+nuget-audit trust-recent --clean --path .
+```
+
+`--clean` removes acknowledgments whose version has aged out of the window or is no longer
+referenced; it flags (but never removes) a *dangling* acknowledgment — one whose package is still
+untrusted — telling you to complete trust or remove it by hand. **Review before accepting:** run
+`nuget-audit preview-update <id> --version <version>` first to inspect the transitive impact and any
+bundled MSBuild targets / analyzers / tools; if anything looks off, wait the window out instead of
+accepting.
+
 ---
 
 ## Commands
@@ -232,7 +270,7 @@ nuget-audit audit --path <path> [options]
 | `--verbose` | — | Disable per-owner transitive condensing; show all recently-published entries |
 | `--package-list` | — | Output packages as copy-paste entries for TrustConfig.json |
 | `--include-existing` | — | With `--package-list`: show all packages grouped by trust status |
-| `--check` | — | Counts only, exit code 1 if any package issues or security advisories — for CI/CD and VS pre-build |
+| `--check` | — | Counts only, exit code 1 if any package issues (including unaccepted recently-published packages) or security advisories — for CI/CD and VS pre-build |
 | `--format` | `table` | Output format: `table`, `csv`, or `json` |
 | `--output` | — | Write output to file; requires `--format csv` or `--format json` |
 | `--trust-config` | CWD | Path to TrustConfig.json |
@@ -243,9 +281,16 @@ When `--path` is a directory, auto-discovers the solution or project file:
 `--check` output:
 
 ```
-Packages needing trust review: 2
-Deprecated packages:           0
-Packages with vulnerabilities: 1
+Packages needing trust review:   2
+Deprecated packages:             0
+Packages with vulnerabilities:   1
+Recently published (unaccepted): 1
+
+Within the recency window (14 days) -- needs acceptance -- pulled in by:
+  Contoso.Http 3.1.0  -> MyApp
+
+Review with nuget-audit preview-update <id> --version <ver> (inspect targets/scripts),
+  then accept with nuget-audit trust-recent <id> --version <ver> --note "...".
 
 Security advisory: No packages.lock.json found — lock file enforcement is missing.
 
@@ -253,9 +298,11 @@ Run nuget-audit audit for full details.
 ```
 
 A clean run exits with code 0: all counts at zero and no security advisories.
-Exit code 1 is returned for any package issues or any of the following advisory conditions:
-missing `packages.lock.json`, `RestoreLockedMode` not set, no `Directory.Build.targets`
-with a `nuget-audit` invocation, or Package Source Mapping not configured.
+Exit code 1 is returned for any package issues — packages needing trust review, deprecated
+packages, packages with known vulnerabilities, or packages within the recency window that have
+not been accepted — or any of the following advisory conditions: missing `packages.lock.json`,
+`RestoreLockedMode` not set, no `Directory.Build.targets` with a `nuget-audit` invocation, or
+Package Source Mapping not configured.
 
 ---
 
@@ -343,7 +390,9 @@ nuget-audit guide
 ### Other Commands
 
 ```bash
-nuget-audit init --path <dir> [--force]          # Create TrustConfig.json + Directory.Build.targets
+nuget-audit init --path <dir>                    # Create TrustConfig.json + Directory.Build.targets
+nuget-audit init --force-targets --path <dir>    # Regenerate Directory.Build.targets only (keeps TrustConfig.json)
+nuget-audit init --force-trust-config --path <dir> # Reset TrustConfig.json only (keeps Directory.Build.targets)
 nuget-audit trust-owner <owner> --path .         # Add owner to trusted list
 nuget-audit trust-package <id> <ver> --path .    # Pin a package/version
 nuget-audit explain <topic>                      # Explanation of a security concept (lock-files, psm, exec-content) or the bundled skill (skill)
@@ -440,10 +489,17 @@ nuget-audit audit --check --path .      # fails if any packages need review
 
 ### Visual Studio Pre-Build Enforcement
 
-`nuget-audit init` creates `Directory.Build.targets` at the solution root, which runs
-`--check` automatically before each build whenever the lock file changes. The tool warns
-if `RestoreLockedMode=true` is set but this target is not present — run `nuget-audit init`
-to create it.
+`nuget-audit init` creates `Directory.Build.targets` at the solution root (inherited by every
+project). For each project it runs `nuget-audit audit --check --msbuild` on that project's own
+closure whenever the project's lock file or `TrustConfig.json` has changed. It hooks `BeforeBuild`,
+so a finding stops the build **before the offending project compiles**, and `--msbuild` surfaces
+each finding as a canonical error (`NA0001`) in the Visual Studio error list, naming the project
+that pulls the flagged package. A per-project sentinel (`.nuget-audit-ok`) skips unchanged projects.
+
+The tool warns — and `--check` fails — if `RestoreLockedMode=true` is set but this target is not
+present, or if an older gate hooks the non-preventive `BeforeTargets="Build"` (runs after
+compilation). Re-run `nuget-audit init --force-targets` to regenerate the preventive gate
+(this rewrites only `Directory.Build.targets` and leaves your `TrustConfig.json` untouched).
 
 Add `.nuget-audit-ok` to `.gitignore` — it is machine-local state created by the target.
 CI does not use the sentinel; it always audits unconditionally.
@@ -481,16 +537,18 @@ This tool audits **package metadata**. It cannot inspect package code or runtime
 | Packages introduced before any audit | ⚠️ Partial | Use `preview-restore` before the first restore or after editing package references; VS and some templates restore automatically |
 | Changed transitive pulled in by restore | ⚠️ Partial | Use `preview-update` before `--force-evaluate`; lock files prevent silent changes |
 | Private-feed packages in preview-update | ⚠️ Partial | Exact restore is not supported for private feeds; falls back to BFS (approximate) with a warning. If a private-feed package now appears on nuget.org, a supply chain transition warning is emitted (red for unverified publisher, yellow for verified). |
-| Compromised account publishing a bad new version | ⚠️ Partial | Recently published section flags versions within `recentDaysThreshold` days |
+| Compromised account publishing a bad new version | ⚠️ Partial | Recency gate **fails the audit** for versions within `recentDaysThreshold` days until reviewed and accepted via `trust-recent` |
 | Ownership transfer followed by malicious release | ⚠️ Partial | Covered by recency check when the malicious version is published within the threshold window. The unmitigated residual is a version that has aged past the threshold and has not yet been flagged as malicious by the community — the two conditions an attacker must simultaneously achieve. Pair with NuGet package signing (`<trustedSigners>`) for ownership-transfer detection independent of the recency window — effective only if the original publisher was using author signatures, which many do not. |
 | Executable content in packages | ⚠️ Post-restore only | `Exec` column flags presence; not available in preview mode — run the full audit immediately after restore, before the next build |
 | Initial version already malicious | ❌ No | Out of scope for any automated tool — mitigate by checking download counts, project activity, and community reputation before adding any new dependency |
 
-**What `dotnet restore` can execute:** Restore does not run arbitrary package code, but
-can run MSBuild targets hooked into the `Restore` target by packages already in the
-evaluated graph. A newly downloaded package cannot affect the same restore that fetched it
-— but its targets can run on the next restore or build. This is why the recommended
-workflow is: preview → restore → audit immediately, before the next build.
+**What `dotnet restore` can execute:** Restore does not run a referenced package's code —
+and unlike npm/pip, NuGet has no install-time script hook at all. A package's only
+build-time execution surface is the MSBuild `.props`/`.targets` it ships, and those run
+during **build**, not during `restore`: the restore evaluation excludes package imports, so
+a referenced package cannot hook the `Restore` target — no package target runs during any
+restore. Build is the execution trigger. This is why the recommended workflow is:
+preview → restore → audit immediately, before the next build.
 
 ---
 
@@ -564,4 +622,4 @@ and policy enforcement guide are at
 
 ---
 
-Copyright (©) 2026 James Zuras. Licensed under the MIT License.
+Copyright (©) James Zuras. Licensed under the MIT License.

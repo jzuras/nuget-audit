@@ -136,6 +136,15 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
         return HasBuildTarget(dir) is true ? LockFileStatus.LockedAndEnforced : LockFileStatus.LockedEnforcedNoBuildTarget;
     }
 
+    /// <inheritdoc />
+    public bool HasNonPreventiveBuildTarget(string solutionPath)
+    {
+        string dir = NuGetConfigWalker.GetDirectory(solutionPath);
+        string? targetsPath = FindNugetAuditTargetsFile(dir);
+
+        return targetsPath is not null && TargetsFileHasNonPreventiveNugetAuditGate(targetsPath) is true;
+    }
+
     /// <summary>
     /// Checks whether any .csproj or Directory.Build.props file under the directory,
     /// or any Directory.Build.props above it, contains <c>RestoreLockedMode=true</c>.
@@ -205,7 +214,17 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
     /// </summary>
     /// <param name="dir">The solution root directory to start from.</param>
     /// <returns>True if a qualifying Directory.Build.targets file was found.</returns>
-    private static bool HasBuildTarget(string dir)
+    private static bool HasBuildTarget(string dir) => FindNugetAuditTargetsFile(dir) is not null;
+
+    /// <summary>
+    /// Walks up from <paramref name="dir"/> and returns the path to the first
+    /// <c>Directory.Build.targets</c> that contains a <c>nuget-audit</c> invocation, mirroring
+    /// MSBuild's file discovery walk-up. Returns null if the first targets file found has no
+    /// nuget-audit invocation, or if none is found.
+    /// </summary>
+    /// <param name="dir">The solution root directory to start from.</param>
+    /// <returns>The path to the qualifying targets file, or null.</returns>
+    private static string? FindNugetAuditTargetsFile(string dir)
     {
         string? current = dir;
 
@@ -215,7 +234,7 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
 
             if (File.Exists(targetsPath) is true)
             {
-                return FileContainsNugetAudit(targetsPath);
+                return TargetsFileInvokesNugetAudit(targetsPath) is true ? targetsPath : null;
             }
 
             string? parent = Path.GetDirectoryName(current);
@@ -228,25 +247,96 @@ public class SecurityAdvisoryService : ISecurityAdvisoryService
             current = parent;
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>
-    /// Returns true if the file contains a <c>nuget-audit</c> invocation.
+    /// Returns true if the targets file contains a <c>&lt;Target&gt;</c> that both invokes
+    /// <c>nuget-audit</c> (via an <c>&lt;Exec&gt;</c> command) and hooks the non-preventive
+    /// <c>BeforeTargets="Build"</c> (the bare token <c>Build</c>, not <c>BeforeBuild</c>), which runs
+    /// after compilation. Parsed as XML so single/double quotes, multi-value <c>A;Build;B</c> hooks,
+    /// and the exact <c>BeforeTargets</c> attribute (not <c>CustomBeforeTargets</c>) are handled, and
+    /// commented-out markup is ignored. The <c>Build</c> hook and the nuget-audit invocation must be
+    /// on the SAME target, so an unrelated <c>Build</c>-hooked target alongside a correct preventive
+    /// gate does not trigger a false advisory.
     /// </summary>
     /// <param name="filePath">Path to the <c>Directory.Build.targets</c> file.</param>
-    /// <returns>True if the file invokes nuget-audit.</returns>
-    private static bool FileContainsNugetAudit(string filePath)
+    /// <returns>True if a nuget-audit target hooks the bare <c>Build</c> target.</returns>
+    private static bool TargetsFileHasNonPreventiveNugetAuditGate(string filePath)
     {
         try
         {
-            string content = File.ReadAllText(filePath);
-            return content.Contains("nuget-audit", StringComparison.OrdinalIgnoreCase);
+            var doc = System.Xml.Linq.XDocument.Load(filePath);
+
+            foreach (var target in doc.Descendants().Where(
+                e => string.Equals(e.Name.LocalName, "Target", StringComparison.OrdinalIgnoreCase)))
+            {
+                var beforeTargets = target.Attributes().FirstOrDefault(
+                    a => string.Equals(a.Name.LocalName, "BeforeTargets", StringComparison.OrdinalIgnoreCase));
+
+                if (beforeTargets is null)
+                {
+                    continue;
+                }
+
+                bool hooksBuild = beforeTargets.Value
+                    .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                    .Any(token => string.Equals(token, "Build", StringComparison.OrdinalIgnoreCase));
+
+                if (hooksBuild is false)
+                {
+                    continue;
+                }
+
+                if (ScopeInvokesNugetAudit(target) is true)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
         catch
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Returns true if the targets file contains an actual <c>&lt;Exec&gt;</c> that invokes
+    /// <c>nuget-audit</c>. Parsed as XML (not a raw text match) so a gate that has been commented
+    /// out is ignored — a commented-out <c>&lt;Target&gt;</c> must not report the project as protected.
+    /// </summary>
+    /// <param name="filePath">Path to the <c>Directory.Build.targets</c> file.</param>
+    /// <returns>True if the file invokes nuget-audit via an Exec command.</returns>
+    private static bool TargetsFileInvokesNugetAudit(string filePath)
+    {
+        try
+        {
+            var doc = System.Xml.Linq.XDocument.Load(filePath);
+
+            return doc.Root is not null && ScopeInvokesNugetAudit(doc.Root) is true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Returns true if <paramref name="scope"/> or any of its descendants is an <c>&lt;Exec&gt;</c>
+    /// whose <c>Command</c> attribute invokes <c>nuget-audit</c>. Shared by the gate-presence check
+    /// and the non-preventive-hook check so both ignore commented-out markup identically.
+    /// </summary>
+    /// <param name="scope">The element whose subtree is searched.</param>
+    /// <returns>True if a nuget-audit Exec command is present in the subtree.</returns>
+    private static bool ScopeInvokesNugetAudit(System.Xml.Linq.XElement scope)
+    {
+        return scope.DescendantsAndSelf()
+            .Where(e => string.Equals(e.Name.LocalName, "Exec", StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Attributes().FirstOrDefault(
+                a => string.Equals(a.Name.LocalName, "Command", StringComparison.OrdinalIgnoreCase))?.Value ?? string.Empty)
+            .Any(command => command.Contains("nuget-audit", StringComparison.OrdinalIgnoreCase));
     }
 
     #endregion

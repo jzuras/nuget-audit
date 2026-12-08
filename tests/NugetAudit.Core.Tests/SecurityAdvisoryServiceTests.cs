@@ -327,6 +327,162 @@ public sealed class SecurityAdvisoryServiceTests : IDisposable
         Assert.Equal(LockFileStatus.LockedEnforcedNoBuildTarget, status);
     }
 
+    [Fact]
+    public void CheckLockFile_NugetAuditGateCommentedOut_ReturnsLockedEnforcedNoBuildTarget()
+    {
+        // The gate exists only inside an XML comment. A raw text match would report the project as
+        // protected (LockedAndEnforced); parsing as XML ignores the comment, so it is correctly
+        // reported as having no active gate.
+        string projDir = Path.Combine(this.TempRoot, "MyProject");
+        Directory.CreateDirectory(projDir);
+        File.WriteAllText(Path.Combine(projDir, "packages.lock.json"), "{}");
+        File.WriteAllText(Path.Combine(projDir, "MyProject.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <RestoreLockedMode>true</RestoreLockedMode>
+              </PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(this.TempRoot, "Directory.Build.targets"), """
+            <Project>
+              <!--
+                <Target Name="AuditIfRestoreChanged" BeforeTargets="BeforeBuild">
+                  <Exec Command="nuget-audit audit --check --msbuild" />
+                </Target>
+              -->
+            </Project>
+            """);
+
+        var status = this.Sut.CheckLockFile(this.TempRoot);
+
+        Assert.Equal(LockFileStatus.LockedEnforcedNoBuildTarget, status);
+    }
+
+    [Fact]
+    public void CheckLockFile_ActiveNugetAuditGate_ReturnsLockedAndEnforced()
+    {
+        // Sanity companion to the commented-out case: a real (uncommented) gate is detected.
+        string projDir = Path.Combine(this.TempRoot, "MyProject");
+        Directory.CreateDirectory(projDir);
+        File.WriteAllText(Path.Combine(projDir, "packages.lock.json"), "{}");
+        File.WriteAllText(Path.Combine(projDir, "MyProject.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <RestoreLockedMode>true</RestoreLockedMode>
+              </PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(this.TempRoot, "Directory.Build.targets"), """
+            <Project>
+              <Target Name="AuditIfRestoreChanged" BeforeTargets="BeforeBuild">
+                <Exec Command="nuget-audit audit --check --msbuild" />
+              </Target>
+            </Project>
+            """);
+
+        var status = this.Sut.CheckLockFile(this.TempRoot);
+
+        Assert.Equal(LockFileStatus.LockedAndEnforced, status);
+    }
+
+    #endregion
+
+    #region HasNonPreventiveBuildTarget
+
+    [Fact]
+    public void HasNonPreventiveBuildTarget_OldBuildHook_ReturnsTrue()
+    {
+        File.WriteAllText(Path.Combine(this.TempRoot, "Directory.Build.targets"), """
+            <Project>
+              <Target Name="AuditIfRestoreChanged" BeforeTargets="Build">
+                <Exec Command="nuget-audit audit --check --msbuild" />
+              </Target>
+            </Project>
+            """);
+
+        bool result = this.Sut.HasNonPreventiveBuildTarget(this.TempRoot);
+
+        Assert.True(result);
+    }
+
+    [Fact]
+    public void HasNonPreventiveBuildTarget_BeforeBuildHook_ReturnsFalse()
+    {
+        File.WriteAllText(Path.Combine(this.TempRoot, "Directory.Build.targets"), """
+            <Project>
+              <Target Name="AuditIfRestoreChanged" BeforeTargets="BeforeBuild">
+                <Exec Command="nuget-audit audit --check --msbuild" />
+              </Target>
+            </Project>
+            """);
+
+        bool result = this.Sut.HasNonPreventiveBuildTarget(this.TempRoot);
+
+        Assert.False(result);
+    }
+
+    [Fact]
+    public void HasNonPreventiveBuildTarget_NoTargetsFile_ReturnsFalse()
+    {
+        bool result = this.Sut.HasNonPreventiveBuildTarget(this.TempRoot);
+
+        Assert.False(result);
+    }
+
+    [Fact]
+    public void HasNonPreventiveBuildTarget_TargetsWithoutNugetAudit_ReturnsFalse()
+    {
+        File.WriteAllText(Path.Combine(this.TempRoot, "Directory.Build.targets"), """
+            <Project>
+              <Target Name="SomeOtherTarget" BeforeTargets="Build">
+                <Exec Command="echo hello" />
+              </Target>
+            </Project>
+            """);
+
+        bool result = this.Sut.HasNonPreventiveBuildTarget(this.TempRoot);
+
+        Assert.False(result);
+    }
+
+    [Fact]
+    public void HasNonPreventiveBuildTarget_SingleQuotedBuildHook_ReturnsTrue()
+    {
+        // Single-quoted attribute values are valid XML; detection must not be fooled by quote style.
+        File.WriteAllText(Path.Combine(this.TempRoot, "Directory.Build.targets"), """
+            <Project>
+              <Target Name="AuditIfRestoreChanged" BeforeTargets='Build'>
+                <Exec Command="nuget-audit audit --check --msbuild" />
+              </Target>
+            </Project>
+            """);
+
+        bool result = this.Sut.HasNonPreventiveBuildTarget(this.TempRoot);
+
+        Assert.True(result);
+    }
+
+    [Fact]
+    public void HasNonPreventiveBuildTarget_PreventiveGatePlusUnrelatedBuildTarget_ReturnsFalse()
+    {
+        // The nuget-audit target correctly hooks BeforeBuild; a SEPARATE, unrelated target hooks
+        // Build. The Build hook must be correlated to the nuget-audit target, so this is not flagged.
+        File.WriteAllText(Path.Combine(this.TempRoot, "Directory.Build.targets"), """
+            <Project>
+              <Target Name="AuditIfRestoreChanged" BeforeTargets="BeforeBuild">
+                <Exec Command="nuget-audit audit --check --msbuild" />
+              </Target>
+              <Target Name="StampVersion" BeforeTargets="Build">
+                <Exec Command="echo stamping" />
+              </Target>
+            </Project>
+            """);
+
+        bool result = this.Sut.HasNonPreventiveBuildTarget(this.TempRoot);
+
+        Assert.False(result);
+    }
+
     #endregion
 
     #region GetExecutableContent

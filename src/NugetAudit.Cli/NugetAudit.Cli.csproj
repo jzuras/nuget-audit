@@ -9,16 +9,16 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>nuget-audit</ToolCommandName>
     <PackageId>nuget-audit</PackageId>
-    <Version>1.0.12</Version>
+    <Version>1.1.0</Version>
     <Authors>Jim Zuras</Authors>
-    <Copyright>Copyright (c) James Zuras 2026</Copyright>
+    <Copyright>Copyright (c) James Zuras</Copyright>
     <Description>Audits NuGet package trust by verifying nuget.org prefix reservation and surfacing publisher trust signals: newly published versions, deprecations, vulnerabilities, and executable content. A single CI gate for zero-trust dependency management.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://jzuras.github.io/nuget-audit/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/jzuras/nuget-audit</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>nuget security audit trust vulnerability</PackageTags>
-    <PackageReleaseNotes>New: the package now bundles a Claude Agent Skill (skills/nuget-audit/SKILL.md) that drives the zero-trust workflow; run "nuget-audit explain skill" for install steps.</PackageReleaseNotes>
+    <PackageReleaseNotes>Preventive pre-build gate: the generated Directory.Build.targets now blocks a failing audit before compile. Recency now fails an audit. Breaking: init --force removed -- use --force-targets or --force-trust-config.</PackageReleaseNotes>
     <PackageIcon>icon.png</PackageIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -40,6 +40,11 @@
   <!-- Global usings provided by Microsoft.NET.Sdk.Web that the plain SDK does not include -->
   <ItemGroup>
     <Using Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="WebHostRunner.cs" />
+    <None Remove="Components\**" />
   </ItemGroup>
 
   <ItemGroup>

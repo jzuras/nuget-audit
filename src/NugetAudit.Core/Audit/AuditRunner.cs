@@ -3,6 +3,7 @@ using NugetAudit.Core.DependencyGraph;
 using NugetAudit.Core.Models;
 using NugetAudit.Core.Security;
 using NugetAudit.Core.Services;
+using NugetAudit.Core.Trust;
 
 namespace NugetAudit.Core.Audit;
 
@@ -104,6 +105,10 @@ public class AuditRunner : IAuditRunner
         // Fetch NuGet cache path for exec content checks.
         string cachePath = NuGetCacheLocator.GetCachePath();
 
+        // Capture a single reference time so the recency gate is deterministic across all packages
+        // in this run (rather than drifting as each package is evaluated).
+        var nowUtc = DateTimeOffset.UtcNow;
+
         // Fetch metadata and evaluate trust for each package.
         var packageInfoList = new List<PackageInfo>(packageEntries.Count);
         int current = 0;
@@ -128,7 +133,22 @@ public class AuditRunner : IAuditRunner
                 this.TrustEvaluator,
                 this.SecurityAdvisoryService,
                 ct);
-            packageInfoList.Add(pkgInfo);
+
+            // Attach multi-project provenance captured by dotnet list package (which project(s)
+            // pull this package), so downstream output can attribute each finding correctly.
+            string[]? projects = entry.Projects is { Count: > 0 } p ? [.. p] : null;
+
+            // Evaluate the recency gate against the loaded acknowledgments. Orthogonal to trust:
+            // a within-window version fails the gate unless explicitly accepted via trustedRecent.
+            var recencyStatus = RecencyEvaluator.Evaluate(
+                pkgInfo.Published,
+                trustConfig.RecentDaysThreshold,
+                nowUtc,
+                trustConfig.TrustedRecent,
+                pkgInfo.PackageId,
+                pkgInfo.Version);
+
+            packageInfoList.Add(pkgInfo with { Projects = projects, RecencyStatus = recencyStatus });
         }
 
         await ReportProgressAsync(
@@ -138,14 +158,38 @@ public class AuditRunner : IAuditRunner
         // Security advisory checks.
         var psmStatus = this.SecurityAdvisoryService.CheckPackageSourceMapping(options.Path);
         var lockStatus = this.SecurityAdvisoryService.CheckLockFile(options.Path);
+        bool hasNonPreventiveBuildTarget = this.SecurityAdvisoryService.HasNonPreventiveBuildTarget(options.Path);
 
         return new AuditResult(
             [.. packageInfoList],
             psmStatus,
             lockStatus,
             totalProjects,
+            trustConfig.TrustedRecent,
             hasTrustConfig,
-            trustConfig.RecentDaysThreshold);
+            trustConfig.RecentDaysThreshold,
+            hasNonPreventiveBuildTarget);
+    }
+
+    /// <inheritdoc />
+    public async Task<PackageInfo> EvaluateSingleAsync(
+        string packageId,
+        string version,
+        TrustConfig trustConfig,
+        CancellationToken ct)
+    {
+        return await PackageInfoBuilder.BuildAsync(
+            packageId,
+            version,
+            feedInfo: null,
+            trustConfig,
+            DependencyType.Direct,
+            cachePath: null,
+            this.RegistrationClient,
+            this.SearchClient,
+            this.TrustEvaluator,
+            securityAdvisoryService: null,
+            ct);
     }
 
     #region Private Helpers
