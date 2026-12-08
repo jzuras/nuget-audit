@@ -166,10 +166,20 @@
     <div class="callout warning">
       <strong>What changes with auto-restore off</strong>
       <p>
-        VS will not restore on open or on project file changes. You become responsible for
-        running <code>dotnet restore</code> manually. Builds will fail if packages are missing
-        — that is intentional. A missing package means something changed and needs your
-        attention first.
+        VS will not auto-restore when it detects a changed project file (for example, after a pull),
+        nor restore missing packages during a build. You become responsible for running
+        <code>dotnet restore</code> manually. Builds will fail if packages are missing — that is
+        intentional. A missing package means something changed and needs your attention first.
+      </p>
+    </div>
+    <div class="callout danger">
+      <strong>This setting does not cover the Package Manager UI.</strong>
+      <p>
+        It governs <em>automatic</em> restore — on build, and when VS detects a changed project after a
+        pull. Installing or updating a package through the NuGet Package Manager UI is a separate action
+        that downloads immediately regardless of this setting, and there is no VS option to disable that.
+        For any package change, edit the reference by hand and preview first (below) — do not use the
+        Package Manager UI.
       </p>
     </div>
 

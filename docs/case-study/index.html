@@ -317,9 +317,13 @@
       </tbody>
     </table>
     <p>
-      Developer 3 hit <strong>Gate B</strong>: the lock file got regenerated (a manual
-      <code>--force-evaluate</code>, or the VS NuGet Package Manager, which restores and updates the
-      lock file the moment you select a version), so restore <em>succeeded</em> with the malicious
+      Developer 3 hit <strong>Gate B</strong>: the lock file got regenerated — most often by the VS
+      NuGet Package Manager, which restores <em>and</em> updates the lock file the moment you select a
+      version (a manual <code>dotnet restore --force-evaluate</code> does the same). That is the trap
+      in the Package Manager: by refreshing the lock for you, it disarms Gate A and leaves only the
+      build-time check standing — which is why the <a href="../zero-trust/">zero-trust workflow</a>
+      says to preview the change first (<code>preview-update</code> takes the version as an argument,
+      so nothing in your project changes yet), and only then edit the version by hand and restore. Restore <em>succeeded</em> with the malicious
       version, and the pre-build check then failed on it. That ordering matters, because it is exactly
       why the next section exists.
     </p>

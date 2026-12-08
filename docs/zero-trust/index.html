@@ -302,9 +302,11 @@ git commit -m "Lock NuGet graph and add audit enforcement"</code></pre>
       <strong>Do not use the VS NuGet Package Manager for this workflow.</strong>
       <p>
         VS Package Manager restores immediately on package selection, bypassing the
-        preview step. Edit <code>.csproj</code> or <code>Directory.Packages.props</code>
-        by hand, then follow the preview-first steps below &mdash; preview the change, and
-        only run <code>dotnet restore --force-evaluate</code> once the preview is clean.
+        preview step. Instead, preview the change <em>first</em> &mdash; <code>preview-update</code>
+        takes the target version as an argument, so nothing in your project needs to change yet &mdash;
+        and only once the preview is clean, edit <code>.csproj</code> or
+        <code>Directory.Packages.props</code> by hand and run
+        <code>dotnet restore --force-evaluate</code>, as in the steps below.
       </p>
     </div>
 
