@@ -317,16 +317,34 @@
       </tbody>
     </table>
     <p>
-      Developer 3 hit <strong>Gate B</strong>: the lock file got regenerated — most often by the VS
-      NuGet Package Manager, which restores <em>and</em> updates the lock file the moment you select a
-      version (a manual <code>dotnet restore --force-evaluate</code> does the same). That is the trap
-      in the Package Manager: by refreshing the lock for you, it disarms Gate A and leaves only the
-      build-time check standing — which is why the <a href="../zero-trust/">zero-trust workflow</a>
-      says to preview the change first (<code>preview-update</code> takes the version as an argument,
-      so nothing in your project changes yet), and only then edit the version by hand and restore. Restore <em>succeeded</em> with the malicious
-      version, and the pre-build check then failed on it. That ordering matters, because it is exactly
-      why the next section exists.
+      <strong>How did Developer 3 reach Gate B at all?</strong> It depends on whether the project
+      enforces <code>RestoreLockedMode</code>. With locked mode on — the full zero-trust setup —
+      changing a version (by hand <em>or</em> through the VS Package Manager) does <strong>not</strong>
+      quietly update the lock file; restore fails first with NU1004 (<strong>Gate A</strong>), and the
+      lock regenerates only when you deliberately run <code>dotnet restore --force-evaluate</code>.
+      Developer 3's misstep was running that to clear the red NU1004 build <em>without previewing
+      first</em>. Without locked mode there is no NU1004 to stop them: the VS Package Manager restores
+      and updates the lock the moment you select a version, bypassing any preview — which is why the
+      <a href="../zero-trust/">zero-trust workflow</a> says not to use it, to edit the version by hand,
+      and to preview first (<code>preview-update</code> takes the version as an argument, so nothing in
+      your project changes yet). Either way, restore ended up succeeding with the malicious version,
+      and the pre-build check then failed on it. That ordering matters, because it is exactly why the
+      next section exists.
     </p>
+    <div class="callout">
+      <strong>When an agent is at the keyboard.</strong>
+      <p>
+        This sequence is even likelier with an AI coding assistant driving. Hit NU1004 and the agent
+        will almost reflexively run <code>dotnet restore --force-evaluate</code> — the error recommends
+        exactly that, and it is a neutral plumbing fix that asserts nothing about trust. The recency
+        gate is a different kind of ask: its remedy is not &ldquo;regenerate the lock&rdquo; but an
+        explicit <code>trust-recent</code> acceptance that makes you record <em>why</em> you vouch for a
+        package published days ago. That will not physically stop a determined agent from running the
+        command — nothing here is a sandbox — but it turns an invisible reflex into a deliberate, logged
+        decision, and the bundled nuget-audit Agent Skill is built to route that decision through a
+        preview-first review rather than wave it through.
+      </p>
+    </div>
     <div class="callout warning">
       <strong>The subtlety: when do the bytes reach disk?</strong>
       <p>
