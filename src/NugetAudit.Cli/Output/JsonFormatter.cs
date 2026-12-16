@@ -10,9 +10,10 @@ namespace NugetAudit.Cli.Output;
 internal static class JsonFormatter
 {
     /// <summary>
-    /// Gets the JSON serialization options.
+    /// Gets the JSON serialization options. Shared with the preview JSON formatters so output
+    /// indentation is identical across every command.
     /// </summary>
-    private static JsonSerializerOptions JsonOptions { get; } = new()
+    internal static JsonSerializerOptions JsonOptions { get; } = new()
     {
         WriteIndented = true,
     };
@@ -36,17 +37,7 @@ internal static class JsonFormatter
 
         if (outputFile is not null)
         {
-            string resolvedPath = Path.GetFullPath(outputFile);
-            string? parentDir = Path.GetDirectoryName(resolvedPath);
-
-            if (parentDir is not null && Directory.Exists(parentDir) is false)
-            {
-                throw new DirectoryNotFoundException(
-                    $"Output directory does not exist: {parentDir}");
-            }
-
-            File.WriteAllText(resolvedPath, json);
-            Console.WriteLine($"JSON output saved to: {resolvedPath}");
+            OutputFileWriter.Write(outputFile, json, "JSON");
         }
         else
         {
@@ -56,10 +47,12 @@ internal static class JsonFormatter
 
     /// <summary>
     /// Projects a <see cref="PackageInfo"/> into an anonymous DTO for JSON serialization.
+    /// Shared with the preview JSON formatters so a package object looks identical across
+    /// the <c>audit</c>, <c>preview-restore</c>, and <c>preview-update</c> commands.
     /// </summary>
     /// <param name="pkg">The package to project.</param>
     /// <returns>An anonymous object suitable for JSON output.</returns>
-    private static object ToDto(PackageInfo pkg)
+    internal static object ToDto(PackageInfo pkg)
     {
         return new
         {

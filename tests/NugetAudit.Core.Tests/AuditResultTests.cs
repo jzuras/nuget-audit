@@ -17,7 +17,7 @@ public sealed class AuditResultTests
     /// <param name="recencyStatus">The recency status to assign.</param>
     /// <returns>A package info instance for use in a result.</returns>
     private static PackageInfo MakePackage(
-        TrustStatus trustStatus = TrustStatus.Verified,
+        TrustStatus trustStatus = TrustStatus.TrustedOwner,
         RecencyStatus recencyStatus = RecencyStatus.NotApplicable) =>
         new(
             PackageId: "Pkg",
@@ -62,7 +62,7 @@ public sealed class AuditResultTests
     public void HasIssues_TrustedNotRecent_IsFalse()
     {
         AuditResult result = AuditResultTests.MakeResult(
-            AuditResultTests.MakePackage(TrustStatus.Verified, RecencyStatus.NotApplicable));
+            AuditResultTests.MakePackage(TrustStatus.TrustedOwner, RecencyStatus.NotApplicable));
 
         Assert.False(result.HasIssues);
     }
@@ -74,7 +74,7 @@ public sealed class AuditResultTests
     public void HasIssues_TrustedRecentAccepted_IsFalse()
     {
         AuditResult result = AuditResultTests.MakeResult(
-            AuditResultTests.MakePackage(TrustStatus.Verified, RecencyStatus.WithinWindowAccepted));
+            AuditResultTests.MakePackage(TrustStatus.TrustedOwner, RecencyStatus.WithinWindowAccepted));
 
         Assert.False(result.HasIssues);
     }
@@ -87,7 +87,7 @@ public sealed class AuditResultTests
     public void HasIssues_TrustedRecentUnaccepted_IsTrue()
     {
         AuditResult result = AuditResultTests.MakeResult(
-            AuditResultTests.MakePackage(TrustStatus.Verified, RecencyStatus.WithinWindowUnaccepted));
+            AuditResultTests.MakePackage(TrustStatus.TrustedOwner, RecencyStatus.WithinWindowUnaccepted));
 
         Assert.True(result.HasIssues);
     }

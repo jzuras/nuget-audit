@@ -143,7 +143,7 @@
       <thead><tr><th>Option</th><th>Default</th><th>Description</th></tr></thead>
       <tbody>
         <tr><td><code>--path</code></td><td><code>.</code></td><td>Path to <code>.csproj</code>, <code>.sln</code>, <code>.slnx</code>, or directory. Auto-discovers <code>.slnx</code> → <code>.sln</code> → <code>.csproj</code> when given a directory.</td></tr>
-        <tr><td><code>--all</code></td><td>—</td><td>Show all packages regardless of trust status, including Verified, TrustedPackage, and PrivateFeed.</td></tr>
+        <tr><td><code>--all</code></td><td>—</td><td>Show all packages regardless of trust status, including TrustedOwner, TrustedPackage, and PrivateFeed.</td></tr>
         <tr><td><code>--verbose</code></td><td>—</td><td>Disable per-owner transitive condensing and show all recently-published entries. Independent of <code>--all</code>; combine as needed.</td></tr>
         <tr><td><code>--package-list</code></td><td>—</td><td>Output packages as formatted copy-paste entries for <code>TrustConfig.json</code>, grouped by trust category.</td></tr>
         <tr><td><code>--include-existing</code></td><td>—</td><td>With <code>--package-list</code>: replace the "needs review" list with a full inventory of all packages grouped by trust status. Use for a complete dependency footprint view.</td></tr>
@@ -185,6 +185,8 @@ Run nuget-audit audit for full details.</code></pre>
         <tr><td><code>--path</code></td><td><code>.</code></td><td>Path to solution, project, or directory.</td></tr>
         <tr><td><code>--trust-config</code></td><td>CWD</td><td>Path to <code>TrustConfig.json</code>.</td></tr>
         <tr><td><code>--fast</code></td><td>off</td><td>Use approximate BFS resolver instead of <code>dotnet restore</code>. Faster, but results may not match what actually gets installed. Not recommended for security-critical decisions.</td></tr>
+        <tr><td><code>--format</code></td><td><code>table</code></td><td>Output format: <code>table</code>, <code>csv</code>, or <code>json</code>.</td></tr>
+        <tr><td><code>--output</code></td><td>—</td><td>Write output to a file. Requires <code>--format csv</code> or <code>--format json</code>.</td></tr>
       </tbody>
     </table>
     <p>
@@ -192,6 +194,16 @@ Run nuget-audit audit for full details.</code></pre>
       <strong>REMOVED</strong> sections relative to the current graph. Each new or
       changed package is evaluated against the same trust model as the main audit,
       including the recently published check.
+    </p>
+    <p>
+      With <code>--format json</code>, the full result is a structured object
+      (<code>action</code>, <code>resolvedVersion</code>, metadata, and the
+      <code>added</code>/<code>changed</code>/<code>removed</code> sections). With
+      <code>--format csv</code>, the three sections are flattened into one table
+      distinguished by a leading <code>ChangeType</code> column plus an
+      <code>OldVersion</code> column; Removed rows carry only the package ID.
+      <code>csv</code>/<code>json</code> emit only the machine-readable payload so
+      stdout stays valid for redirection or <code>--output</code>.
     </p>
 
     <h3>Private-feed packages</h3>
@@ -244,8 +256,24 @@ Run nuget-audit audit for full details.</code></pre>
         <tr><td><code>--trust-config</code></td><td>CWD</td><td>Path to <code>TrustConfig.json</code>.</td></tr>
         <tr><td><code>--fast</code></td><td>off</td><td>Use approximate BFS resolver instead of <code>dotnet restore</code>. Requires <code>--framework</code> for TFM selection. Not recommended for security-critical decisions.</td></tr>
         <tr><td><code>--framework</code></td><td>auto-detected</td><td>TFM for dependency resolution — only used with <code>--fast</code>.</td></tr>
+        <tr><td><code>--format</code></td><td><code>table</code></td><td>Output format: <code>table</code>, <code>csv</code>, or <code>json</code>.</td></tr>
+        <tr><td><code>--output</code></td><td>—</td><td>Write output to a file. Requires <code>--format csv</code> or <code>--format json</code>.</td></tr>
       </tbody>
     </table>
+    <p>
+      With <code>--format json</code>, the full result is a structured object (the resolved
+      package list plus metadata: <code>isApproximate</code>, <code>privateFeedCount</code>,
+      <code>needsReviewCount</code>, <code>directRefs</code>, <code>parseWarnings</code>). With
+      <code>--format csv</code>, the resolved packages are emitted as rows using the same
+      columns as <code>audit</code>. <code>csv</code>/<code>json</code> emit only the
+      machine-readable payload so stdout stays valid for redirection or <code>--output</code>.
+    </p>
+    <p>
+      <strong>Note:</strong> the JSON <code>directRefs</code> entries include absolute
+      project-file paths from your machine (which on Windows typically contain your
+      username). Review the file before sharing it externally (bug reports, gists,
+      support tickets).
+    </p>
     <p>
       Output is a single ADDED list of every package that would land on disk. Private-feed
       packages appear as <code>PrivateFeed</code> with a warning — their transitive
@@ -386,9 +414,9 @@ nuget-audit trust-recent --clean [--path &lt;dir&gt;] [--trust-config &lt;path&g
         <tr><td><strong>Type</strong></td><td><code>Direct</code> or <code>Trans</code> (transitive). JSON field name: <code>dependencyType</code>.</td></tr>
         <tr><td><strong>PackageId</strong></td><td>Package name. JSON field name: <code>packageId</code>.</td></tr>
         <tr><td><strong>Version</strong></td><td>Resolved version.</td></tr>
-        <tr><td><strong>Owners</strong></td><td>nuget.org account name(s). In table output, truncated as <code>FirstOwner +N</code> when there are multiple owners. CSV returns all owners as a comma-separated string; JSON returns them as an array. See also <strong>Authors</strong> below — these are different fields.</td></tr>
+        <tr><td><strong>Owners</strong></td><td>nuget.org account name(s). In table output, truncated as <code>Headline +N</code> when there are multiple owners. When the package is trusted via an owner (<code>TrustedOwner</code>), the <strong>trusted owner</strong> is shown as the headline — so you see <em>which</em> owner earned the trust, not an arbitrary first co-owner; otherwise the first owner is shown. CSV returns all owners as a comma-separated string; JSON returns them as an array. See also <strong>Authors</strong> below — these are different fields.</td></tr>
         <tr><td><strong>Verified</strong></td><td><code>Yes</code> = nuget.org prefix reserved; <code>No</code> = unverified; <code>N/A</code> = private feed. JSON: boolean or null.</td></tr>
-        <tr><td><strong>Trust</strong></td><td>Trust status — see <a href="../#trust-model">trust model</a>. Table output uses abbreviated display labels: <code>Approved</code> (TrustedPackage), <code>!VerChg!</code> (VersionChanged). <code>VerifiedUnknownOwner</code> displays as <code>Untrusted</code> — the <code>Verified</code> column distinguishes it from a fully unverified package.. CSV and JSON return the full status name. JSON field name: <code>trustStatus</code>.</td></tr>
+        <tr><td><strong>Trust</strong></td><td>Trust status — see <a href="../#trust-model">trust model</a>. Table output uses abbreviated display labels: <code>TrustedOwner</code> (prefix reserved + an owner you trust), <code>Approved</code> (TrustedPackage), <code>!VerChg!</code> (VersionChanged), and <code>UnkOwner</code> (VerifiedUnknownOwner — prefix reserved but owner not trusted; the <code>Verified</code> column distinguishes it from a fully unverified package). Note that the <code>Verified</code> column is the raw nuget.org badge, <em>not</em> a trust verdict — a package can be <code>Verified=Yes</code> yet <code>UnkOwner</code> (untrusted). CSV and JSON return the full status name. JSON field name: <code>trustStatus</code>.</td></tr>
         <tr><td><strong>Depr</strong></td><td>Deprecated on nuget.org. JSON field name: <code>isDeprecated</code>.</td></tr>
         <tr><td><strong>Vuln</strong></td><td>Has known vulnerabilities. Use <code>dotnet list package --vulnerable</code> for severity levels and advisory URLs. JSON field name: <code>hasVulnerabilities</code>.</td></tr>
         <tr><td><strong>Exec</strong></td><td>Executable content found in local NuGet cache: <code>MSBld</code> (MSBuild <code>.props</code>/<code>.targets</code>), <code>Alyzr</code> (Roslyn analyzer), <code>Tools</code> (executables in <code>tools/</code>). <code>-</code> = in cache, confirmed clean. <code>?</code> = not in cache, could not be inspected. Column omitted in preview mode and when no displayed package has exec data. JSON field name: <code>executableContent</code> (string array, or <code>null</code> in preview mode meaning not yet inspected; empty array means inspected and clean). CSV field name: <code>ExecutableContent</code> (pipe-separated string, <code>-</code> = clean, <code>?</code> = not inspected). Run <code>nuget-audit explain exec-content</code> for context on why this matters.</td></tr>

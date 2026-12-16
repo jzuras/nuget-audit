@@ -3,8 +3,15 @@ name: nuget-audit
 description: |
   Run the nuget-audit zero-trust workflow for a .NET project. Use when the user
   asks to audit NuGet packages, set up zero-trust NuGet, run nuget-audit, or
-  enforce NuGet package trust. Trigger phrases: "nuget-audit", "audit nuget
-  packages", "zero-trust nuget", "set up nuget trust", "nuget package audit".
+  enforce NuGet package trust. Also use, in a project that already uses
+  nuget-audit (a TrustConfig.json is present), whenever a NuGet package is added,
+  updated, or version-bumped, a packages.lock.json is regenerated, or a
+  build/restore fails on a trust, recency, or lock issue — e.g. NU1004, a
+  recency-gate failure, or before running dotnet restore --force-evaluate.
+  Trigger phrases: "nuget-audit", "audit nuget packages", "zero-trust nuget",
+  "set up nuget trust", "nuget package audit", "update a NuGet package", "bump
+  package version", "regenerate packages.lock.json", "force-evaluate", "NU1004",
+  "trust a recent package".
 ---
 
 # NuGet Audit Skill
@@ -207,6 +214,30 @@ nuget-audit audit --path "<solution-root>"
   Step 3 — review it with the user and accept the version with `trust-recent`
   if approved.
 - If advisories appear: implement them (Step 4).
+
+---
+
+## Saving Output to a File (CSV / JSON)
+
+`audit`, `preview-restore`, and `preview-update` all accept `--format` and `--output`:
+
+```bash
+nuget-audit audit --path "<solution-root>" --format json --output audit.json
+nuget-audit preview-restore --path "<solution-root>" --format csv --output restore.csv
+nuget-audit preview-update <id> --version <ver> --path "<solution-root>" --format json --output update.json
+```
+
+- `--format` is `table` (default, human-readable console), `csv`, or `json`.
+- `--output <file>` writes the result to a file and **requires `--format csv` or `--format json`**
+  (the `table` format cannot be written to a file).
+- In `csv`/`json` mode all three commands print **only** the structured payload to stdout (no
+  summary, advisories, or hints), so a shell redirect (`> out.json`) also produces clean, parseable
+  data. **Prefer `--output <file>` anyway**: it validates the target directory and fails with a clear
+  error (instead of leaving a half-written file), prints where it wrote, and keeps any diagnostics on
+  stderr. Never redirect the default `table` output as data — it is colored, human-formatted text.
+- `json` is the full-fidelity format (structured object with metadata); `csv` is a flat
+  row-per-package table. Use these when the user wants a report, an artifact, or data to feed to
+  other tooling.
 
 ---
 

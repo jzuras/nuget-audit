@@ -42,7 +42,7 @@ public class PreviewUpdateCommandTests
     [Fact]
     public void IsHighSeverityTransition_Verified_ReturnsFalse()
     {
-        bool result = PreviewUpdateCommand.IsHighSeverityTransition(TrustStatus.Verified);
+        bool result = PreviewUpdateCommand.IsHighSeverityTransition(TrustStatus.TrustedOwner);
 
         Assert.False(result);
     }

@@ -43,13 +43,13 @@ public class TrustEvaluatorTests
 
     #endregion
 
-    #region Verified
+    #region TrustedOwner
 
     /// <summary>
-    /// Verified publisher with an owner in the TrustedOwners list returns Verified.
+    /// Verified publisher with an owner in the TrustedOwners list returns TrustedOwner.
     /// </summary>
     [Fact]
-    public void Evaluate_VerifiedPackageWithTrustedOwner_ReturnsVerified()
+    public void Evaluate_VerifiedPackageWithTrustedOwner_ReturnsTrustedOwner()
     {
         var evaluator = new TrustEvaluator();
         var config = MakeConfig(trustedOwners: ["Microsoft"]);
@@ -58,14 +58,14 @@ public class TrustEvaluatorTests
 
         var result = evaluator.Evaluate(data, search, config);
 
-        Assert.Equal(TrustStatus.Verified, result);
+        Assert.Equal(TrustStatus.TrustedOwner, result);
     }
 
     /// <summary>
     /// Owner matching is case-insensitive.
     /// </summary>
     [Fact]
-    public void Evaluate_OwnerMatchIsCaseInsensitive_ReturnsVerified()
+    public void Evaluate_OwnerMatchIsCaseInsensitive_ReturnsTrustedOwner()
     {
         var evaluator = new TrustEvaluator();
         var config = MakeConfig(trustedOwners: ["microsoft"]);
@@ -74,7 +74,7 @@ public class TrustEvaluatorTests
 
         var result = evaluator.Evaluate(data, search, config);
 
-        Assert.Equal(TrustStatus.Verified, result);
+        Assert.Equal(TrustStatus.TrustedOwner, result);
     }
 
     /// <summary>
@@ -91,6 +91,47 @@ public class TrustEvaluatorTests
         var result = evaluator.Evaluate(data, search, config);
 
         Assert.Equal(TrustStatus.VerifiedUnknownOwner, result);
+    }
+
+    /// <summary>
+    /// FindTrustedOwner returns the trusted owner even when it is not the first owner in the array
+    /// (the "Microsoft.*" co-owner case, e.g. owners [AppInsightsSdk, Microsoft]) so the Owners column
+    /// can headline the owner that actually earned trust.
+    /// </summary>
+    [Fact]
+    public void FindTrustedOwner_TrustedOwnerNotFirst_ReturnsTrustedOwner()
+    {
+        var config = MakeConfig(trustedOwners: ["Microsoft"]);
+
+        string? result = TrustEvaluator.FindTrustedOwner(["AppInsightsSdk", "Microsoft"], config);
+
+        Assert.Equal("Microsoft", result);
+    }
+
+    /// <summary>
+    /// FindTrustedOwner matches owners case-insensitively and returns the owner-cased value.
+    /// </summary>
+    [Fact]
+    public void FindTrustedOwner_CaseInsensitiveMatch_ReturnsOwnerCasedValue()
+    {
+        var config = MakeConfig(trustedOwners: ["microsoft"]);
+
+        string? result = TrustEvaluator.FindTrustedOwner(["AppInsightsSdk", "Microsoft"], config);
+
+        Assert.Equal("Microsoft", result);
+    }
+
+    /// <summary>
+    /// FindTrustedOwner returns null when none of the owners is in the trusted list.
+    /// </summary>
+    [Fact]
+    public void FindTrustedOwner_NoTrustedOwner_ReturnsNull()
+    {
+        var config = MakeConfig(trustedOwners: ["Microsoft"]);
+
+        string? result = TrustEvaluator.FindTrustedOwner(["AppInsightsSdk", "SomeOrg"], config);
+
+        Assert.Null(result);
     }
 
     #endregion

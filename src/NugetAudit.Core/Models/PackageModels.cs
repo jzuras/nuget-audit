@@ -32,6 +32,12 @@ namespace NugetAudit.Core.Models;
 /// Orthogonal to <see cref="TrustStatus"/>. Defaults to <see cref="Models.RecencyStatus.NotApplicable"/>
 /// when not evaluated (e.g. before the recency gate runs).
 /// </param>
+/// <param name="TrustedOwner">
+/// The owner (from <paramref name="Owners"/>) that matched the configured <c>trustedOwners</c> list and
+/// earned this package its <see cref="Models.TrustStatus.TrustedOwner"/> status; <see langword="null"/>
+/// when no owner is trusted. Used to display the trusted owner as the Owners-column headline rather than
+/// the first (possibly untrusted) co-owner returned by nuget.org.
+/// </param>
 public record PackageInfo(
     string PackageId,
     string Version,
@@ -49,7 +55,8 @@ public record PackageInfo(
     DependencyType DependencyType,
     string[]? ExecutableContent,
     string[]? Projects = null,
-    RecencyStatus RecencyStatus = RecencyStatus.NotApplicable
+    RecencyStatus RecencyStatus = RecencyStatus.NotApplicable,
+    string? TrustedOwner = null
 );
 
 /// <summary>

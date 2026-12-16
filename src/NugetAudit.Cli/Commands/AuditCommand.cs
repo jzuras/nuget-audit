@@ -161,24 +161,16 @@ internal static class AuditCommand
         bool msbuild,
         CancellationToken ct)
     {
-        // Validate --format up front. An unrecognized value would otherwise fall through the render
-        // switch's default to the table renderer, silently ignoring --output (data loss) and exiting 0.
-        if (string.Equals(format, "table", StringComparison.OrdinalIgnoreCase) is false
-            && string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase) is false
-            && string.Equals(format, "json", StringComparison.OrdinalIgnoreCase) is false)
+        // Validate --format / --output up front (shared with the preview commands). An unrecognized
+        // format would otherwise fall through the render switch's default to the table renderer,
+        // silently ignoring --output (data loss) and exiting 0.
+        int? validationExit = CommandHelpers.ValidateFormatAndOutput(format, outputFile);
+        if (validationExit is not null)
         {
-            AnsiConsole.MarkupLine($"[red]Error: unknown --format '{Markup.Escape(format)}'. Valid values: table, csv, json.[/]");
-            return 2;
+            return validationExit.Value;
         }
 
-        // Validate --output is only used with csv or json format.
         bool isTableFormat = string.Equals(format, "table", StringComparison.OrdinalIgnoreCase);
-        if (outputFile is not null && isTableFormat)
-        {
-            AnsiConsole.MarkupLine("[red]Error: --output requires --format csv or --format json. Table output cannot be written to a file.[/]");
-            AnsiConsole.MarkupLine("[yellow]  Use shell redirection instead: nuget-audit audit [[options]] > out.txt[/]");
-            return 2;
-        }
 
         // Build DI container.
         var services = new ServiceCollection();
@@ -214,37 +206,39 @@ internal static class AuditCommand
         }
         catch (System.Xml.XmlException)
         {
-            AnsiConsole.MarkupLine("[red]Error: The solution or project file contains invalid XML and could not be parsed.[/]");
+            CommandHelpers.ErrorConsole.MarkupLine("[red]Error: The solution or project file contains invalid XML and could not be parsed.[/]");
             return 2;
         }
         catch (System.Text.Json.JsonException)
         {
-            AnsiConsole.MarkupLine("[red]Error: TrustConfig.json contains invalid JSON -- not a .sln or .csproj file.[/]");
+            CommandHelpers.ErrorConsole.MarkupLine("[red]Error: TrustConfig.json contains invalid JSON -- not a .sln or .csproj file.[/]");
             return 2;
         }
         catch (UnauthorizedAccessException)
         {
-            AnsiConsole.MarkupLine("[red]Error: Access to the specified file was denied  -- check file permissions.[/]");
+            CommandHelpers.ErrorConsole.MarkupLine("[red]Error: Access to the specified file was denied  -- check file permissions.[/]");
             return 2;
         }
         catch (IOException ex)
         {
-            AnsiConsole.MarkupLine($"[red]Error: File error: {Markup.Escape(ex.Message)}[/]");
+            CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: File error: {Markup.Escape(ex.Message)}[/]");
             return 2;
         }
         catch (Exception ex)
         {
-            AnsiConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
+            CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
             return 2;
         }
 
-        // Clear the progress line before rendering output.
+        // Clear the progress line before rendering output, then a blank line to separate it from
+        // the output. Both are tied to showProgress: when stdout is redirected (file/pipe) or in
+        // --check mode no progress is shown, so emitting neither keeps machine-readable output
+        // (csv/json) free of a stray leading blank line.
         if (showProgress is true)
         {
             Console.Write($"\r{new string(' ', lastProgressLen)}\r");
+            Console.WriteLine();
         }
-
-        Console.WriteLine();
 
         // --- Package List Mode ---
         if (packageList is true)
@@ -264,6 +258,31 @@ internal static class AuditCommand
             return msbuild is true
                 ? RenderCheckMsbuildOutput(result)
                 : RenderCheckOutput(result);
+        }
+
+        // --- Machine-readable output (csv/json) ---
+        // Emit ONLY the payload so stdout stays valid for redirection/piping -- no filtering line,
+        // summary, advisories, hints, or sponsor nudge (unlike table mode, which renders them all
+        // below). Mirrors the preview commands' early-return. allNeedsReview is the same set csv/json
+        // emits today (showAll ? all : needs-review); only the surrounding console noise is removed.
+        if (isTableFormat is false)
+        {
+            try
+            {
+                RenderPackageOutput(allNeedsReview, format, outputFile);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: Could not write output file -- {Markup.Escape(ex.Message)}[/]");
+                return 2;
+            }
+            catch (IOException ex)
+            {
+                CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
+                return 2;
+            }
+
+            return 0;
         }
 
         // For table format: apply per-owner transitive grouping unless --all or --verbose.
@@ -815,7 +834,7 @@ internal static class AuditCommand
 
         int direct = pkgs.Count(p => p.DependencyType == DependencyType.Direct);
         int transitive = pkgs.Count(p => p.DependencyType == DependencyType.Transitive);
-        int verified = pkgs.Count(p => p.TrustStatus == TrustStatus.Verified);
+        int trustedOwnerCount = pkgs.Count(p => p.TrustStatus == TrustStatus.TrustedOwner);
         int privateFeed = pkgs.Count(p => p.TrustStatus == TrustStatus.PrivateFeed);
         int trusted = pkgs.Count(p => p.TrustStatus == TrustStatus.TrustedPackage);
         int unknownOwner = pkgs.Count(p => p.TrustStatus == TrustStatus.VerifiedUnknownOwner);
@@ -829,7 +848,7 @@ internal static class AuditCommand
         Console.WriteLine();
 
         AnsiConsole.MarkupLine("[white]Packages by trust status:[/]");
-        AnsiConsole.MarkupLine($"[green]  Verified (prefix reserved, trusted owner): {verified}[/]");
+        AnsiConsole.MarkupLine($"[green]  TrustedOwner (prefix reserved + trusted):  {trustedOwnerCount}[/]");
         AnsiConsole.MarkupLine($"[cyan]  Private feeds (not on nuget.org):          {privateFeed}[/]");
 
         if (trusted > 0)

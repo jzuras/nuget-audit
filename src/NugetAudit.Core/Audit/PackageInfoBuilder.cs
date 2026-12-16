@@ -107,6 +107,14 @@ internal static class PackageInfoBuilder
             ? securityAdvisoryService.GetExecutableContent(packageId, version, cachePath)
             : null;
 
+        // The owner that earned TrustedOwner status, so the Owners column can headline it rather
+        // than an arbitrary first co-owner. Only computed for the TrustedOwner status: that is the
+        // only status awarded via an owner match, so for any other status the field stays null and
+        // the Owners column keeps its first-owner headline (matches PackageInfo.TrustedOwner's doc).
+        string? trustedOwner = (trustStatus == TrustStatus.TrustedOwner && searchResult is not null)
+            ? Trust.TrustEvaluator.FindTrustedOwner(searchResult.Owners, trustConfig)
+            : null;
+
         return new PackageInfo(
             PackageId: resolvedId,
             Version: regData?.Version ?? version,
@@ -122,6 +130,7 @@ internal static class PackageInfoBuilder
             IsDeprecated: regData?.IsDeprecated ?? false,
             HasVulnerabilities: regData?.HasVulnerabilities ?? false,
             DependencyType: dependencyType,
-            ExecutableContent: execContent);
+            ExecutableContent: execContent,
+            TrustedOwner: trustedOwner);
     }
 }

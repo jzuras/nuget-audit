@@ -46,6 +46,17 @@ internal static class PreviewUpdateCommand
             Description = "Use the approximate BFS resolver instead of running dotnet restore. Faster but may not match the actual restore graph. Not recommended for security-critical decisions."
         };
 
+        var formatOption = new Option<string>("--format")
+        {
+            Description = "Output format: table, csv, or json.",
+            DefaultValueFactory = _ => "table",
+        };
+
+        var outputOption = new Option<string?>("--output")
+        {
+            Description = "Write output to the specified file. Requires --format csv or --format json.",
+        };
+
         var command = new Command(
             "preview-update",
             "Preview the dependency graph impact of adding or updating a NuGet package.")
@@ -53,7 +64,9 @@ internal static class PreviewUpdateCommand
             pathOption,
             versionOption,
             trustConfigOption,
-            fastOption
+            fastOption,
+            formatOption,
+            outputOption
         };
 
         command.Arguments.Add(packageIdArgument);
@@ -65,6 +78,8 @@ internal static class PreviewUpdateCommand
             string? version = parseResult.GetValue(versionOption);
             string? trustConfigPath = parseResult.GetValue(trustConfigOption);
             bool useFast = parseResult.GetValue(fastOption);
+            string format = parseResult.GetValue(formatOption) ?? "table";
+            string? outputFile = parseResult.GetValue(outputOption);
 
             if (CommandHelpers.HasQuotedTrailingBackslash(path) || CommandHelpers.HasQuotedTrailingBackslash(trustConfigPath))
             {
@@ -73,8 +88,15 @@ internal static class PreviewUpdateCommand
                 return;
             }
 
+            int? validationExit = CommandHelpers.ValidateFormatAndOutput(format, outputFile);
+            if (validationExit is not null)
+            {
+                Environment.ExitCode = validationExit.Value;
+                return;
+            }
+
             int exitCode = await RunPreviewUpdateAsync(
-                packageId, path, version, trustConfigPath, useFast,
+                packageId, path, version, trustConfigPath, useFast, format, outputFile,
                 ct);
 
             Environment.ExitCode = exitCode;
@@ -93,6 +115,8 @@ internal static class PreviewUpdateCommand
     /// <param name="version">Target version; null resolves latest stable.</param>
     /// <param name="trustConfigPath">Optional path to TrustConfig.json.</param>
     /// <param name="useFast">When true, use the approximate BFS resolver instead of dotnet restore.</param>
+    /// <param name="format">Output format: table, csv, or json.</param>
+    /// <param name="outputFile">Optional output file path (csv/json only).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>0 on success, 1 on error.</returns>
     private static async Task<int> RunPreviewUpdateAsync(
@@ -101,6 +125,8 @@ internal static class PreviewUpdateCommand
         string? version,
         string? trustConfigPath,
         bool useFast,
+        string format,
+        string? outputFile,
         CancellationToken ct)
     {
         var services = new ServiceCollection();
@@ -118,39 +144,64 @@ internal static class PreviewUpdateCommand
         }
         catch (System.Xml.XmlException)
         {
-            Console.WriteLine();
-            AnsiConsole.MarkupLine("[red]Error: The solution or project file contains invalid XML and could not be parsed.[/]");
+            CommandHelpers.ErrorConsole.MarkupLine("[red]Error: The solution or project file contains invalid XML and could not be parsed.[/]");
             return 1;
         }
         catch (System.Text.Json.JsonException)
         {
-            Console.WriteLine();
-            AnsiConsole.MarkupLine("[red]Error: TrustConfig.json contains invalid JSON -- not a .sln or .csproj file.[/]");
+            CommandHelpers.ErrorConsole.MarkupLine("[red]Error: TrustConfig.json contains invalid JSON -- not a .sln or .csproj file.[/]");
             return 1;
         }
         catch (UnauthorizedAccessException)
         {
-            Console.WriteLine();
-            AnsiConsole.MarkupLine("[red]Error: Access to the specified file was denied  -- check file permissions.[/]");
+            CommandHelpers.ErrorConsole.MarkupLine("[red]Error: Access to the specified file was denied  -- check file permissions.[/]");
             return 1;
         }
         catch (IOException ex)
         {
-            Console.WriteLine();
-            AnsiConsole.MarkupLine($"[red]Error: File error: {Markup.Escape(ex.Message)}[/]");
+            CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: File error: {Markup.Escape(ex.Message)}[/]");
             return 1;
         }
         catch (Exception ex)
         {
-            Console.WriteLine();
             if (ex.Data.Contains("VersionNote") && ex.Data["VersionNote"] is string note)
             {
-                AnsiConsole.MarkupLine($"[yellow]Note: {Markup.Escape(note)}[/]");
-                Console.WriteLine();
+                CommandHelpers.ErrorConsole.MarkupLine($"[yellow]Note: {Markup.Escape(note)}[/]");
             }
 
-            AnsiConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
+            CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
             return 1;
+        }
+
+        // Structured output (csv/json) emits only the formatted result so stdout stays valid -- all
+        // metadata the console sections would show (action/resolved version/approximate/warnings/
+        // partial-result reason) is carried as fields in the structured payload instead. A partial
+        // result still emits (conveying the reason via its fields) and preserves the exit-1 contract.
+        if (string.Equals(format, "table", StringComparison.OrdinalIgnoreCase) is false)
+        {
+            try
+            {
+                if (string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase) is true)
+                {
+                    PreviewUpdateCsvFormatter.Write(result, outputFile);
+                }
+                else
+                {
+                    PreviewUpdateJsonFormatter.Write(result, outputFile);
+                }
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: Could not write output file -- {Markup.Escape(ex.Message)}[/]");
+                return 1;
+            }
+            catch (IOException ex)
+            {
+                CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
+                return 1;
+            }
+
+            return result.IsPartialResult is true ? 1 : 0;
         }
 
         Console.WriteLine();

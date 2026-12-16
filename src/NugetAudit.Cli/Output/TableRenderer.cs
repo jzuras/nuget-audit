@@ -56,7 +56,7 @@ internal static class TableRenderer
     {
         return status switch
         {
-            TrustStatus.Verified             => "green",
+            TrustStatus.TrustedOwner         => "green",
             TrustStatus.TrustedPackage       => "green",
             TrustStatus.PrivateFeed          => "cyan",
             TrustStatus.VerifiedUnknownOwner => "yellow",
@@ -169,7 +169,7 @@ internal static class TableRenderer
 
         string type     = TypeLabel(pkg).PadRight(widths[ColType]);
         string ver      = pkg.Version.PadRight(widths[ColVersion]);
-        string owners   = FormatOwners(pkg.Owners).PadRight(widths[ColOwners]);
+        string owners   = FormatOwners(pkg.Owners, pkg.TrustedOwner).PadRight(widths[ColOwners]);
         string verified = VerifiedLabel(pkg).PadRight(widths[ColVerified]);
         string trust    = FormatTrustStatus(pkg.TrustStatus).PadRight(widths[ColTrust]);
         string depr     = (pkg.IsDeprecated is true ? "Yes" : "No").PadRight(widths[ColDepr]);
@@ -226,7 +226,7 @@ internal static class TableRenderer
         int typeW     = Math.Max("Type".Length,      sorted.Max(p => TypeLabel(p).Length));
         int idWNatural = Math.Max("PackageId".Length, sorted.Max(p => p.PackageId.Length));
         int verW      = Math.Max("Version".Length,   sorted.Max(p => p.Version.Length));
-        int ownersW   = Math.Max("Owners".Length,    sorted.Max(p => FormatOwners(p.Owners).Length));
+        int ownersW   = Math.Max("Owners".Length,    sorted.Max(p => FormatOwners(p.Owners, p.TrustedOwner).Length));
         int verifiedW = Math.Max("Verified".Length,  sorted.Max(p => VerifiedLabel(p).Length));
         int trustW    = Math.Max("Trust".Length,     sorted.Max(p => FormatTrustStatus(p.TrustStatus).Length));
         int deprW     = Math.Max("Depr".Length,      sorted.Max(p => (p.IsDeprecated is true ? "Yes" : "No").Length));
@@ -336,23 +336,36 @@ internal static class TableRenderer
     }
 
     /// <summary>
-    /// Formats an owners array as "FirstOwner +N" when there are multiple owners.
+    /// Formats an owners array as "Headline +N" when there are multiple owners. The headline is the
+    /// trusted owner that earned the package its trust (<paramref name="trustedOwner"/>) when one is
+    /// supplied, so the user sees <em>which</em> owner they are trusting rather than an arbitrary first
+    /// co-owner returned by nuget.org; otherwise the first owner is used.
     /// </summary>
     /// <param name="owners">The raw owner names from the NuGet Search API.</param>
+    /// <param name="trustedOwner">
+    /// The owner that matched the configured trustedOwners list, or <see langword="null"/> when no owner
+    /// is trusted. When non-null and present in <paramref name="owners"/>, it becomes the headline.
+    /// </param>
     /// <returns>A display string for the Owners column.</returns>
-    internal static string FormatOwners(string[] owners)
+    internal static string FormatOwners(string[] owners, string? trustedOwner)
     {
         if (owners.Length == 0)
         {
             return string.Empty;
         }
 
+        // Promote the trusted owner to the headline when one is known; fall back to the first owner.
+        string headline = trustedOwner is not null
+            && owners.Any(o => string.Equals(o, trustedOwner, StringComparison.OrdinalIgnoreCase)) is true
+                ? trustedOwner
+                : owners[0];
+
         if (owners.Length == 1)
         {
-            return owners[0];
+            return headline;
         }
 
-        return $"{owners[0]} +{owners.Length - 1}";
+        return $"{headline} +{owners.Length - 1}";
     }
 
     /// <summary>
@@ -364,10 +377,10 @@ internal static class TableRenderer
     {
         return status switch
         {
-            TrustStatus.Verified             => "Verified",
+            TrustStatus.TrustedOwner         => "TrustedOwner",
             TrustStatus.PrivateFeed          => "PrivateFeed",
             TrustStatus.TrustedPackage       => "Approved",
-            TrustStatus.VerifiedUnknownOwner => "Untrusted",
+            TrustStatus.VerifiedUnknownOwner => "UnkOwner",
             TrustStatus.VersionChanged       => "!VerChg!",
             TrustStatus.Untrusted            => "Untrusted",
             _                                => status.ToString(),

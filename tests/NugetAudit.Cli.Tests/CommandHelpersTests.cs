@@ -77,7 +77,7 @@ public sealed class CommandHelpersTests
     public void Classify_NoMatchingPackage_IsOrphaned()
     {
         var result = CommandHelpersTests.Result(
-            [CommandHelpersTests.Pkg("Other", "1.0.0", TrustStatus.Verified, RecencyStatus.NotApplicable)],
+            [CommandHelpersTests.Pkg("Other", "1.0.0", TrustStatus.TrustedOwner, RecencyStatus.NotApplicable)],
             [CommandHelpersTests.Ack("Gone", "9.9.9")]);
 
         var (aged, orphaned, dangling) = CommandHelpers.ClassifyAcknowledgments(result);
@@ -96,7 +96,7 @@ public sealed class CommandHelpersTests
     public void Classify_PackageOutsideWindow_WithKnownDate_IsAgedOut()
     {
         var result = CommandHelpersTests.Result(
-            [CommandHelpersTests.Pkg("Polly", "7.2.4", TrustStatus.Verified, RecencyStatus.NotApplicable, DateTimeOffset.UtcNow.AddYears(-2))],
+            [CommandHelpersTests.Pkg("Polly", "7.2.4", TrustStatus.TrustedOwner, RecencyStatus.NotApplicable, DateTimeOffset.UtcNow.AddYears(-2))],
             [CommandHelpersTests.Ack("Polly", "7.2.4")]);
 
         var (aged, orphaned, dangling) = CommandHelpers.ClassifyAcknowledgments(result);
@@ -116,7 +116,7 @@ public sealed class CommandHelpersTests
     public void Classify_PackageWithUnresolvedDate_IsKept_NotAgedOut()
     {
         var result = CommandHelpersTests.Result(
-            [CommandHelpersTests.Pkg("Polly", "7.2.4", TrustStatus.Verified, RecencyStatus.NotApplicable, published: null)],
+            [CommandHelpersTests.Pkg("Polly", "7.2.4", TrustStatus.TrustedOwner, RecencyStatus.NotApplicable, published: null)],
             [CommandHelpersTests.Ack("Polly", "7.2.4")]);
 
         var (aged, orphaned, dangling) = CommandHelpers.ClassifyAcknowledgments(result);

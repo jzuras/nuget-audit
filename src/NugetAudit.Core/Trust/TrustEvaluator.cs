@@ -22,13 +22,9 @@ public class TrustEvaluator : ITrustEvaluator
 
         if (search.Verified is true)
         {
-            bool hasTrustedOwner = search.Owners.Any(owner =>
-                config.TrustedOwners.Any(trusted =>
-                    string.Equals(trusted, owner, StringComparison.OrdinalIgnoreCase)));
-
-            if (hasTrustedOwner is true)
+            if (FindTrustedOwner(search.Owners, config) is not null)
             {
-                return TrustStatus.Verified;
+                return TrustStatus.TrustedOwner;
             }
 
             // Owner not in trustedOwners — check if this specific package+version was explicitly approved.
@@ -48,6 +44,25 @@ public class TrustEvaluator : ITrustEvaluator
 
         // Package is not verified — check TrustedPackages list.
         return TestTrustedPackage(data.PackageId, data.Version, config);
+    }
+
+    /// <summary>
+    /// Returns the first owner in <paramref name="owners"/> that is present in the configured
+    /// trusted-owners list (case-insensitive), or <see langword="null"/> when no owner is trusted.
+    /// This is the single source of truth for owner-trust matching, shared by <see cref="Evaluate"/>
+    /// (to decide the trust status) and the audit pipeline (to display which owner earned the trust).
+    /// </summary>
+    /// <param name="owners">The owner names returned by the NuGet Search API.</param>
+    /// <param name="config">The loaded trust configuration.</param>
+    /// <returns>The matched trusted owner name, or <see langword="null"/> if none of the owners is trusted.</returns>
+    public static string? FindTrustedOwner(string[] owners, TrustConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(owners);
+        ArgumentNullException.ThrowIfNull(config);
+
+        return owners.FirstOrDefault(owner =>
+            config.TrustedOwners.Any(trusted =>
+                string.Equals(trusted, owner, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>

@@ -59,7 +59,7 @@ internal static class PackageListFormatter
 
         if (needsReview.Length == 0)
         {
-            AnsiConsole.MarkupLine("[green]# All packages are verified or from private feeds - nothing to add![/]");
+            AnsiConsole.MarkupLine("[green]# All packages are trusted (by owner) or from private feeds - nothing to add![/]");
             AnsiConsole.WriteLine();
             AnsiConsole.MarkupLine("[grey]Use --include-existing to see all packages with status indicators.[/]");
             return;
@@ -153,7 +153,7 @@ internal static class PackageListFormatter
             }
         }
 
-        AnsiConsole.MarkupLine("[grey]NOTE: Verified packages and private-feed packages are not shown.[/]");
+        AnsiConsole.MarkupLine("[grey]NOTE: TrustedOwner packages and private-feed packages are not shown.[/]");
         AnsiConsole.MarkupLine("[grey]      Use --include-existing to see all packages with status indicators.[/]");
     }
 

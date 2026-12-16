@@ -102,8 +102,8 @@ Each package is evaluated against a layered trust model:
 | Condition | Trust Status | Action needed? |
 |-----------|-------------|----------------|
 | 404 on nuget.org — private or local feed | `PrivateFeed` | No |
-| `verified=true` + owner in trusted owners | `Verified` | No |
-| `verified=true` + owner **not** in trusted owners | `VerifiedUnknownOwner` | Yes |
+| `verified=true` + owner in trusted owners | `TrustedOwner` | No |
+| `verified=true` + owner **not** in trusted owners | `VerifiedUnknownOwner` (shown as `UnkOwner`) | Yes |
 | `verified=false` + exact ID+version in trusted packages | `TrustedPackage` | No |
 | `verified=false` + ID in trusted packages, version changed | `VersionChanged` | Yes — urgent |
 | `verified=false` + not in trusted packages | `Untrusted` | Yes |
@@ -124,7 +124,7 @@ private feed cannot be shadowed that way.
 
 **Why is version pinning for unverified packages the right default?** The `trustedPackages`
 list applies to unverified publishers — exactly the packages that most warrant per-version
-scrutiny. The cost is proportional to the risk. Verified publishers in `trustedOwners`
+scrutiny. The cost is proportional to the risk. Owners you trust via `trustedOwners`
 require no per-version action.
 
 ---
@@ -332,9 +332,18 @@ nuget-audit preview-update <package-id> [--version <ver>] --path <path>
 | `--path` | `.` | Path to solution, project, or directory |
 | `--trust-config` | CWD | Path to TrustConfig.json |
 | `--fast` | off | Use approximate BFS resolver instead of `dotnet restore` (faster, less accurate) |
+| `--format` | `table` | Output format: `table`, `csv`, or `json` |
+| `--output` | — | Write output to file; requires `--format csv` or `--format json` |
 
 Output shows ADDED, CHANGED, and REMOVED sections relative to the current graph. Each new
 or changed package is evaluated against the trust model.
+
+With `--format json`, the full result is emitted as a structured object (`action`,
+`resolvedVersion`, metadata, and the `added`/`changed`/`removed` sections). With
+`--format csv`, the three sections are flattened into one table distinguished by a leading
+`ChangeType` (Added/Changed/Removed) column plus an `OldVersion` column; Removed rows carry
+only the package ID. `csv`/`json` emit only the machine-readable payload (no console sections),
+so stdout stays valid for redirection or `--output`.
 
 **Private-feed packages:** `--version` is required (latest cannot be auto-resolved from a
 private feed). The command falls back to the approximate BFS resolver with a warning —
@@ -375,6 +384,18 @@ nuget-audit preview-restore --path <path> [--framework <tfm>]
 | `--framework` | auto | TFM for dependency resolution (only used with `--fast`) |
 | `--trust-config` | CWD | Path to TrustConfig.json |
 | `--fast` | off | Use approximate BFS resolver instead of `dotnet restore` (faster, less accurate) |
+| `--format` | `table` | Output format: `table`, `csv`, or `json` |
+| `--output` | — | Write output to file; requires `--format csv` or `--format json` |
+
+With `--format json`, the full result is emitted as a structured object (resolved package
+list plus metadata: `isApproximate`, `privateFeedCount`, `needsReviewCount`, `directRefs`,
+`parseWarnings`). With `--format csv`, the resolved packages are emitted as rows using the
+same columns as `audit`. `csv`/`json` emit only the machine-readable payload (no console
+sections), so stdout stays valid for redirection or `--output`.
+
+> **Note:** the JSON `directRefs` entries include absolute project-file paths from your
+> machine (which on Windows typically contain your username). Review the file before
+> sharing it externally (bug reports, gists, support tickets).
 
 **Important:** Clone with the git CLI only — Visual Studio restores automatically on
 solution open, closing the pre-restore review window.
@@ -513,7 +534,7 @@ CI does not use the sentinel; it always audits unconditionally.
 | **Type** | `Direct` or `Trans` (transitive) |
 | **PackageId** | Package name |
 | **Version** | Resolved version |
-| **Owners** | nuget.org account name(s) |
+| **Owners** | nuget.org account name(s), as `Headline +N`. When the package is trusted via an owner, the **trusted owner** is the headline (so you see *which* owner you trust, not an arbitrary first co-owner); otherwise the first owner is shown. |
 | **Verified** | `Yes` = nuget.org prefix reserved; `No` = unverified; `N/A` = private feed |
 | **Trust** | Trust status — see Trust Model above |
 | **Depr** | Deprecated? |
@@ -521,6 +542,10 @@ CI does not use the sentinel; it always audits unconditionally.
 | **Exec** | Executable content in local NuGet cache: `MSBld` (MSBuild `.props`/`.targets`), `Alyzr` (Roslyn analyzer), `Tools` (executables). `-` = in cache, confirmed clean. `?` = not in cache, could not be inspected. Column omitted in preview mode. |
 
 CSV and JSON output include additional fields not shown in the console table: `Authors`, `LicenseExpression`, `LicenseUrl`, `Published`, and `ProjectUrl`. See the [User Guide](https://jzuras.github.io/nuget-audit/guide) for the full field reference.
+
+In `csv`/`json` mode, `audit` (like the preview commands) writes only the structured payload to stdout — the summary, advisories, and hints are suppressed — so the output is safe to pipe or redirect. Error and diagnostic messages go to stderr. Prefer `--output <file>` over a shell redirect: it validates the target directory and reports where it wrote.
+
+CSV cells beginning with a formula character (such as `=`, `+`, `-`, `@`) are prefixed with a single quote so the exported file is safe to open directly in a spreadsheet (prevents formula/CSV injection). The apostrophe is not displayed in Excel.
 
 ---
 

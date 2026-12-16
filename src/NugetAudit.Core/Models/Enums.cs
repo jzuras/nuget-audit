@@ -5,8 +5,8 @@ namespace NugetAudit.Core.Models;
 /// </summary>
 public enum TrustStatus
 {
-    /// <summary>The package is from a verified publisher with a trusted owner.</summary>
-    Verified,
+    /// <summary>The package has a verified prefix reservation on nuget.org AND at least one of its owners is in the configured trustedOwners list.</summary>
+    TrustedOwner,
 
     /// <summary>The package was resolved from a private feed and could not be evaluated against nuget.org.</summary>
     PrivateFeed,

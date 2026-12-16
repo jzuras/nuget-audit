@@ -41,6 +41,17 @@ internal static class PreviewRestoreCommand
             Description = "Use the approximate BFS resolver instead of running dotnet restore. Faster but may not match the actual restore graph. Not recommended for security-critical decisions."
         };
 
+        var formatOption = new Option<string>("--format")
+        {
+            Description = "Output format: table, csv, or json.",
+            DefaultValueFactory = _ => "table",
+        };
+
+        var outputOption = new Option<string?>("--output")
+        {
+            Description = "Write output to the specified file. Requires --format csv or --format json.",
+        };
+
         var command = new Command(
             "preview-restore",
             "Preview the full dependency graph that would result from restoring a project.")
@@ -48,7 +59,9 @@ internal static class PreviewRestoreCommand
             pathOption,
             frameworkOption,
             trustConfigOption,
-            fastOption
+            fastOption,
+            formatOption,
+            outputOption
         };
 
         command.SetAction(async (parseResult, ct) =>
@@ -57,6 +70,8 @@ internal static class PreviewRestoreCommand
             string? framework = parseResult.GetValue(frameworkOption);
             string? trustConfigPath = parseResult.GetValue(trustConfigOption);
             bool useFast = parseResult.GetValue(fastOption);
+            string format = parseResult.GetValue(formatOption) ?? "table";
+            string? outputFile = parseResult.GetValue(outputOption);
 
             if (CommandHelpers.HasQuotedTrailingBackslash(path) || CommandHelpers.HasQuotedTrailingBackslash(trustConfigPath))
             {
@@ -65,8 +80,15 @@ internal static class PreviewRestoreCommand
                 return;
             }
 
+            int? validationExit = CommandHelpers.ValidateFormatAndOutput(format, outputFile);
+            if (validationExit is not null)
+            {
+                Environment.ExitCode = validationExit.Value;
+                return;
+            }
+
             int exitCode = await RunPreviewRestoreAsync(
-                path, framework, trustConfigPath, useFast,
+                path, framework, trustConfigPath, useFast, format, outputFile,
                 ct);
 
             Environment.ExitCode = exitCode;
@@ -84,6 +106,8 @@ internal static class PreviewRestoreCommand
     /// <param name="targetFramework">TFM used for transitive dependency resolution.</param>
     /// <param name="trustConfigPath">Optional path to TrustConfig.json.</param>
     /// <param name="useFast">When true, use the approximate BFS resolver instead of dotnet restore.</param>
+    /// <param name="format">Output format: table, csv, or json.</param>
+    /// <param name="outputFile">Optional output file path (csv/json only).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>0 on success, 1 on error.</returns>
     private static async Task<int> RunPreviewRestoreAsync(
@@ -91,6 +115,8 @@ internal static class PreviewRestoreCommand
         string? targetFramework,
         string? trustConfigPath,
         bool useFast,
+        string format,
+        string? outputFile,
         CancellationToken ct)
     {
         var services = new ServiceCollection();
@@ -108,28 +134,58 @@ internal static class PreviewRestoreCommand
         }
         catch (System.Xml.XmlException)
         {
-            AnsiConsole.MarkupLine("[red]Error: The solution or project file contains invalid XML and could not be parsed.[/]");
+            CommandHelpers.ErrorConsole.MarkupLine("[red]Error: The solution or project file contains invalid XML and could not be parsed.[/]");
             return 1;
         }
         catch (System.Text.Json.JsonException)
         {
-            AnsiConsole.MarkupLine("[red]Error: TrustConfig.json contains invalid JSON -- not a .sln or .csproj file.[/]");
+            CommandHelpers.ErrorConsole.MarkupLine("[red]Error: TrustConfig.json contains invalid JSON -- not a .sln or .csproj file.[/]");
             return 1;
         }
         catch (UnauthorizedAccessException)
         {
-            AnsiConsole.MarkupLine("[red]Error: Access to the specified file was denied  -- check file permissions.[/]");
+            CommandHelpers.ErrorConsole.MarkupLine("[red]Error: Access to the specified file was denied  -- check file permissions.[/]");
             return 1;
         }
         catch (IOException ex)
         {
-            AnsiConsole.MarkupLine($"[red]Error: File error: {Markup.Escape(ex.Message)}[/]");
+            CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: File error: {Markup.Escape(ex.Message)}[/]");
             return 1;
         }
         catch (Exception ex)
         {
-            AnsiConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
+            CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
             return 1;
+        }
+
+        // Structured output (csv/json) emits only the formatted result so stdout stays valid --
+        // all metadata the console sections would show (approximate/trust-config/warnings/counts)
+        // is carried as fields in the structured payload instead.
+        if (string.Equals(format, "table", StringComparison.OrdinalIgnoreCase) is false)
+        {
+            try
+            {
+                if (string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase) is true)
+                {
+                    CsvFormatter.Write(result.Added, outputFile);
+                }
+                else
+                {
+                    PreviewRestoreJsonFormatter.Write(result, outputFile);
+                }
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: Could not write output file -- {Markup.Escape(ex.Message)}[/]");
+                return 1;
+            }
+            catch (IOException ex)
+            {
+                CommandHelpers.ErrorConsole.MarkupLine($"[red]Error: {Markup.Escape(ex.Message)}[/]");
+                return 1;
+            }
+
+            return 0;
         }
 
         Console.WriteLine();
@@ -207,7 +263,7 @@ internal static class PreviewRestoreCommand
     {
         var pkgs = result.Added;
 
-        int verified     = pkgs.Count(p => p.TrustStatus == TrustStatus.Verified);
+        int trustedOwner = pkgs.Count(p => p.TrustStatus == TrustStatus.TrustedOwner);
         int trustedPkg   = pkgs.Count(p => p.TrustStatus == TrustStatus.TrustedPackage);
         int unknownOwner = pkgs.Count(p => p.TrustStatus == TrustStatus.VerifiedUnknownOwner);
         int versionChg   = pkgs.Count(p => p.TrustStatus == TrustStatus.VersionChanged);
@@ -223,7 +279,7 @@ internal static class PreviewRestoreCommand
 
         Console.WriteLine();
         AnsiConsole.MarkupLine("[white]Packages by trust status:[/]");
-        AnsiConsole.MarkupLine($"[green]  Verified:                   {verified}[/]");
+        AnsiConsole.MarkupLine($"[green]  TrustedOwner:               {trustedOwner}[/]");
 
         if (trustedPkg > 0)
         {
