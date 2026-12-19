@@ -321,6 +321,18 @@ Multiple labels can appear together (e.g. `MSBld,Alyzr`). Exact-mode
 packages, so a newly introduced build-time execution surface is visible before
 you restore or update.
 
+**This inspection is safe even for a package you do not trust at all.** Exact-mode
+`preview-restore` / `preview-update` download the resolved closure into a throwaway
+temporary cache (never your real global package cache) and **never build** — and a
+referenced package's MSBuild `.targets` cannot execute during `restore`, only during a
+`build`. So you can point either command at an unknown or suspected-malicious project —
+for example an unsolicited take-home coding assessment — to reveal its build-time
+execution surface and its publishers *without ever executing it*; the temp cache is
+deleted afterward. Two caveats: `--fast` (approximate) mode does not download or scan, so
+it cannot report exec content; and this covers build/restore-time execution only — a
+payload that runs at application runtime (e.g. when a type is instantiated) is outside
+what the tool inspects.
+
 **What to tell the user when a package shows exec content:**
 
 1. Executable content is **not inherently malicious** — most build-tooling

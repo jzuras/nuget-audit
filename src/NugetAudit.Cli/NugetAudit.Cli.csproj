@@ -9,7 +9,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>nuget-audit</ToolCommandName>
     <PackageId>nuget-audit</PackageId>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <Authors>Jim Zuras</Authors>
     <Copyright>Copyright (c) James Zuras</Copyright>
     <Description>Audits NuGet package trust by verifying nuget.org prefix reservation and surfacing publisher trust signals: newly published versions, deprecations, vulnerabilities, and executable content. A single CI gate for zero-trust dependency management.</Description>
@@ -18,7 +18,7 @@
     <RepositoryUrl>https://github.com/jzuras/nuget-audit</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>nuget security audit trust vulnerability</PackageTags>
-    <PackageReleaseNotes>Clearer trust labels: "Verified" → "TrustedOwner", "VerifiedUnknownOwner" → "UnkOwner". Breaking: JSON trustStatus / CSV TrustStatus now emit "TrustedOwner". preview-restore and preview-update now support --format csv/json and --output &lt;file&gt; (previously audit-only). CSV output is now hardened against spreadsheet formula injection. In csv/json mode, audit now writes only the payload to stdout, so its output is safe to pipe or redirect; error and diagnostic messages now go to stderr.</PackageReleaseNotes>
+    <PackageReleaseNotes>Updated skill</PackageReleaseNotes>
     <PackageIcon>icon.png</PackageIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>
