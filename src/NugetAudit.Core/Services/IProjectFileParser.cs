@@ -42,4 +42,15 @@ public interface IProjectFileParser
     /// <param name="path">Path to a .csproj file, .sln file, .slnx file, or directory.</param>
     /// <returns>Ordered, deduplicated list of TFM strings. Empty list if none can be determined.</returns>
     IReadOnlyList<string> GetDeclaredTargetFrameworks(string path);
+
+    /// <summary>
+    /// Returns the distinct non-base SDK names declared across the project files reachable from
+    /// <paramref name="path"/> — any <c>&lt;Project Sdk="..."&gt;</c> value (or <c>&lt;Sdk Name="..."&gt;</c>
+    /// element) other than the base <c>Microsoft.NET.Sdk</c>. Such SDKs (e.g. the Web, Razor, or MAUI
+    /// SDKs) inject implicit package references that the preview's synthetic base-SDK project does not
+    /// reproduce, so a non-empty result means a preview of this path may be incomplete.
+    /// </summary>
+    /// <param name="path">Path to a .csproj file, .sln file, .slnx file, or directory.</param>
+    /// <returns>Ordered, deduplicated list of non-base SDK names. Empty when every project uses the base SDK.</returns>
+    IReadOnlyList<string> DetectNonBaseSdks(string path);
 }

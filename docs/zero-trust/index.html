@@ -205,7 +205,7 @@
       to download:
     </p>
 
-    <pre><code># Optional: review the full graph before any packages reach the machine
+    <pre><code># Optional: review the graph before any packages reach the machine
 dotnet new blazor --no-restore
 nuget-audit preview-restore --path .
 # Review output — check for transitives owned by private individuals or unknown publishers.
@@ -336,12 +336,11 @@ git commit -m "Update SomePackage to 2.0.0"</code></pre>
     <div class="callout">
       <strong>Preview accuracy</strong>
       <p>
-        By default, <code>preview-update</code> runs an exact <code>dotnet restore</code>
-        into a temp directory — the resolved graph matches what would actually be installed.
-        Step 5 (<code>nuget-audit audit</code>) is still the confirmation gate; preview is
+        By default, <code>preview-update</code> runs a real <code>dotnet restore</code>
+        into a temp directory — so there is no <em>resolution</em> approximation, but it still
+        resolves a reconstructed synthetic project and can diverge from the real graph.
+        Step 5 (<code>nuget-audit audit</code>) is the authoritative confirmation gate; preview is
         for early warning before lock file changes are committed.
-        Use <code>--fast</code> for a quicker approximate result if speed matters more than
-        exact accuracy.
       </p>
     </div>
 
@@ -416,9 +415,10 @@ nuget-audit audit --path .</code></pre>
         it ships, and those run during <em>build</em> &mdash; never during <code>restore</code>, which
         evaluates the project with package imports excluded. A failed restore (Gate A) or a failed
         pre-build check (Gate B) stops the invocation before that build-phase execution happens, so no
-        package code runs. But the real guardrail is the preview step, which resolves and inspects the
-        change into a throwaway temp cache <em>before</em> anything is trusted or built &mdash; it does
-        not rely on a build failing at the right moment.
+        package code runs. And you are not relying on the build failing at the right moment: the change
+        is reviewed earlier &mdash; by the preview step, which resolves and inspects it into a throwaway
+        temp cache <em>before</em> anything is trusted, and by the pre-build audit (Gate B) on the real
+        restored graph before the build runs. The post-restore audit remains the authoritative check.
       </p>
       <p style="margin-top:0.6rem">
         And a stopped build is not a clean machine. The pre-build check (Gate B) only runs
@@ -450,7 +450,7 @@ nuget-audit audit --path .</code></pre>
       Clone with the git CLI and do not open in VS yet — opening in VS triggers an
       automatic restore, closing the pre-restore review window. The same applies any
       time you edit package references: run <code>preview-restore</code> before
-      <code>dotnet restore</code> to see the full graph first.
+      <code>dotnet restore</code> to review the graph first.
     </p>
 
     <pre><code># 1. Preview explicit packages and their transitives before anything restores
@@ -693,9 +693,9 @@ nuget-audit audit --check --path .    # fails with exit 1 if any packages need r
           <td>Lock file constrains restore to locked versions; sentinel triggers audit before next build; the recency gate <strong>fails the build</strong> on any package within the detection window until it is accepted with <code>trust-recent</code></td>
         </tr>
         <tr>
-          <td>Preview accuracy (<code>--fast</code>)</td>
-          <td><code>--fast</code> resolves transitives via the NuGet API and may not exactly match what <code>dotnet restore</code> selects. Default mode runs an exact restore into a temp dir and has no accuracy gap.</td>
-          <td>Use default mode (omit <code>--fast</code>) for accuracy; always follow with a full audit after restoring to confirm the graph</td>
+          <td>Preview completeness</td>
+          <td>Preview runs a real restore into a temp dir, so it has no <em>resolution</em> approximation &mdash; but it resolves a reconstructed synthetic project, so it can diverge from the real graph (SDK-, workload-, and <code>Directory.Build</code>-injected packages; TFM, build-configuration, and RID differences). It is not a guaranteed match for what <code>audit</code> sees.</td>
+          <td><code>audit</code> after the real restore is the authoritative view &mdash; it can show packages preview structurally cannot</td>
         </tr>
         <tr>
           <td>Preview or nightly SDK</td>

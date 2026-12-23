@@ -192,8 +192,10 @@ nuget-audit audit --check --path .</code></pre>
     <h2 id="reviewing-prs">Reviewing a Dependabot PR</h2>
     <p>
       Before approving a Dependabot PR, run <code>preview-update</code> on the PR branch to
-      see the full transitive graph impact — what packages would be added, changed, or
-      removed, and whether any are untrusted or recently published.
+      see the transitive graph impact — what packages would be added, changed, or
+      removed, and whether any are untrusted or recently published. Preview resolves a
+      reconstructed project and can diverge from the real graph, so confirm with
+      <code>nuget-audit audit</code> after restore.
     </p>
     <pre><code># Check out the Dependabot branch locally
 git checkout dependabot/nuget/SomePackage-2.0.0
@@ -214,8 +216,9 @@ nuget-audit preview-update SomePackage --version 2.0.0 --path .</code></pre>
     <div class="callout warning">
       <strong>Dependabot shows you the direct dependency — not the transitive impact</strong>
       <p>A version bump on a direct dependency can pull in new or changed transitive packages
-      that Dependabot's PR description does not mention. <code>preview-update</code> shows
-      you the full graph change, not just the one package Dependabot flagged.</p>
+      that Dependabot's PR description does not mention. <code>preview-update</code> surfaces
+      the transitive change, not just the one package Dependabot flagged — an approximation to
+      review before approving, which <code>nuget-audit audit</code> confirms after restore.</p>
     </div>
 
     <h2 id="lock-files">Lock files and Dependabot</h2>

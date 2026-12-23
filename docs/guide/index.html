@@ -173,8 +173,9 @@ Run nuget-audit audit for full details.</code></pre>
     <h2 id="preview-update">nuget-audit preview-update</h2>
     <p>
       Preview transitive graph changes before adding or updating a package. By default,
-      runs an exact <code>dotnet restore</code> into a temp directory so the resolved graph
-      matches what would actually be installed — nothing lands in your real NuGet cache.
+      runs a real <code>dotnet restore</code> into a temp directory — nothing lands in your
+      real NuGet cache. It resolves a reconstructed project, so the result is an approximation
+      of the real graph; confirm with <code>nuget-audit audit</code> after restore.
     </p>
     <pre><code>nuget-audit preview-update &lt;package-id&gt; [--version &lt;ver&gt;] --path &lt;path&gt;</code></pre>
     <table>
@@ -184,7 +185,6 @@ Run nuget-audit audit for full details.</code></pre>
         <tr><td><code>--version</code></td><td>latest</td><td>Target version. Omit to resolve to the latest available on nuget.org. Required for private-feed packages.</td></tr>
         <tr><td><code>--path</code></td><td><code>.</code></td><td>Path to solution, project, or directory.</td></tr>
         <tr><td><code>--trust-config</code></td><td>CWD</td><td>Path to <code>TrustConfig.json</code>.</td></tr>
-        <tr><td><code>--fast</code></td><td>off</td><td>Use approximate BFS resolver instead of <code>dotnet restore</code>. Faster, but results may not match what actually gets installed. Not recommended for security-critical decisions.</td></tr>
         <tr><td><code>--format</code></td><td><code>table</code></td><td>Output format: <code>table</code>, <code>csv</code>, or <code>json</code>.</td></tr>
         <tr><td><code>--output</code></td><td>—</td><td>Write output to a file. Requires <code>--format csv</code> or <code>--format json</code>.</td></tr>
       </tbody>
@@ -242,11 +242,17 @@ Run nuget-audit audit for full details.</code></pre>
 
     <h2 id="preview-restore">nuget-audit preview-restore</h2>
     <p>
-      Resolve the full transitive package graph by running <code>dotnet restore</code> into
+      Resolve the dependency graph by running <code>dotnet restore</code> into
       a temp packages directory. Use before the first restore on a newly cloned project, or
-      any time you have edited package references and want to see the full graph before
+      any time you have edited package references and want to review the graph before
       running the real restore. Package files land in the temp directory (deleted after the
       preview); the real <code>obj/</code> directory is never touched.
+    </p>
+    <p>
+      <code>preview-restore</code> resolves a reconstructed synthetic project, so its graph can
+      diverge from the real restore — it may omit SDK-, workload-, or <code>Directory.Build</code>-injected
+      packages, and differ by target framework or build configuration. Run <code>nuget-audit audit</code>
+      after the real restore as the authoritative view; a clean preview is not a guarantee of a clean audit.
     </p>
     <pre><code>nuget-audit preview-restore --path &lt;path&gt;</code></pre>
     <table>
@@ -254,8 +260,7 @@ Run nuget-audit audit for full details.</code></pre>
       <tbody>
         <tr><td><code>--path</code></td><td><code>.</code></td><td>Path to solution, project, or directory.</td></tr>
         <tr><td><code>--trust-config</code></td><td>CWD</td><td>Path to <code>TrustConfig.json</code>.</td></tr>
-        <tr><td><code>--fast</code></td><td>off</td><td>Use approximate BFS resolver instead of <code>dotnet restore</code>. Requires <code>--framework</code> for TFM selection. Not recommended for security-critical decisions.</td></tr>
-        <tr><td><code>--framework</code></td><td>auto-detected</td><td>TFM for dependency resolution — only used with <code>--fast</code>.</td></tr>
+        <tr><td><code>--framework</code></td><td>auto-detected</td><td>TFM for dependency resolution. Auto-detected from the project file when omitted.</td></tr>
         <tr><td><code>--format</code></td><td><code>table</code></td><td>Output format: <code>table</code>, <code>csv</code>, or <code>json</code>.</td></tr>
         <tr><td><code>--output</code></td><td>—</td><td>Write output to a file. Requires <code>--format csv</code> or <code>--format json</code>.</td></tr>
       </tbody>
@@ -275,7 +280,7 @@ Run nuget-audit audit for full details.</code></pre>
       support tickets).
     </p>
     <p>
-      Output is a single ADDED list of every package that would land on disk. Private-feed
+      Output is a single ADDED list of the packages the resolved graph would include. Private-feed
       packages appear as <code>PrivateFeed</code> with a warning — their transitive
       dependencies cannot be resolved via nuget.org.
     </p>
@@ -284,7 +289,7 @@ Run nuget-audit audit for full details.</code></pre>
       <p>
         Visual Studio and some other tools restore automatically on clone or solution open,
         bypassing the pre-restore review window — the narrow gap between cloning and the
-        first restore during which you can inspect the full package graph before anything
+        first restore during which you can inspect the package graph before anything
         is downloaded. The same window applies any time you edit package references before
         running <code>dotnet restore</code>.
       </p>
@@ -305,11 +310,11 @@ Run nuget-audit audit for full details.</code></pre>
     <div class="callout">
       <strong>Preview accuracy</strong>
       <p>
-        By default both preview commands run an exact <code>dotnet restore</code> so the
-        resolved graph matches what would actually be installed. Use <code>--fast</code>
-        to switch to the approximate BFS resolver (faster, but may not match
-        <code>dotnet restore</code>). Always follow any preview with a full
-        <code>nuget-audit audit</code> after restoring.
+        By default both preview commands run a real <code>dotnet restore</code>, so there is
+        no <em>resolution</em> approximation — but they resolve a reconstructed project and can
+        still diverge from the real graph (SDK-, workload-, and <code>Directory.Build</code>-injected
+        packages, TFM/configuration differences).
+        <code>nuget-audit audit</code> after restore is the authoritative view — always run it.
       </p>
     </div>
 
@@ -626,8 +631,11 @@ nuget-audit audit --format json --output "audit-2026-01-05.json" --path .</code>
     </p>
     <p>
         This is why the recommended workflow is: preview → edit → restore → audit immediately,
-        before the next build. Build is the execution trigger, so the audit must land
-        before it.
+        before the next build. Build is the execution trigger <strong>for a referenced package</strong>,
+        so the audit must land before it. (One caveat: a project's <em>own</em> MSBuild — its
+        <code>.csproj</code>, <code>Directory.Build.props</code>/<code>.targets</code>, and
+        <code>&lt;Import&gt;</code>s — <em>does</em> run during <code>restore</code>, so only run a
+        real restore on a project you trust.)
     </p>
 
     <h2 id="skill">Claude Agent Skill</h2>

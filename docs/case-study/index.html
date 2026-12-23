@@ -219,8 +219,8 @@
         <code>dotnet restore</code> — but into a <strong>throwaway temp cache it deletes afterward</strong>,
         with its own isolated project so your CPM and <code>RestoreLockedMode</code> settings don't
         interfere. Nothing touches your real global cache. It reads the resolved graph from
-        <code>project.assets.json</code> and <em>never builds</em> — so it inspects the exact set of
-        packages that would install without ever entering the one phase where package code can run.
+        <code>project.assets.json</code> and <em>never builds</em> — so it inspects the
+        packages the update would pull in, without ever entering the one phase where package code can run.
       </p>
       <p style="margin-top:0.6rem">
           The output flags the version change, the recent-publish warning, and whether the new version —

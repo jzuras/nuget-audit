@@ -9,7 +9,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>nuget-audit</ToolCommandName>
     <PackageId>nuget-audit</PackageId>
-    <Version>1.2.1</Version>
+    <Version>1.3.0</Version>
     <Authors>Jim Zuras</Authors>
     <Copyright>Copyright (c) James Zuras</Copyright>
     <Description>Audits NuGet package trust by verifying nuget.org prefix reservation and surfacing publisher trust signals: newly published versions, deprecations, vulnerabilities, and executable content. A single CI gate for zero-trust dependency management.</Description>
@@ -18,7 +18,7 @@
     <RepositoryUrl>https://github.com/jzuras/nuget-audit</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>nuget security audit trust vulnerability</PackageTags>
-    <PackageReleaseNotes>Updated skill</PackageReleaseNotes>
+    <PackageReleaseNotes>Breaking: removed the --fast preview option. Preview/audit command output and documentation corrected and clarified.</PackageReleaseNotes>
     <PackageIcon>icon.png</PackageIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -40,6 +40,12 @@
   <!-- Global usings provided by Microsoft.NET.Sdk.Web that the plain SDK does not include -->
   <ItemGroup>
     <Using Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <!-- Exclude UI-only source files from the headless build -->
+  <ItemGroup>
+    <Compile Remove="WebHostRunner.cs" />
+    <None Remove="Components\**" />
   </ItemGroup>
 
   <ItemGroup>

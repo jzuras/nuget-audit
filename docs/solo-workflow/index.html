@@ -144,9 +144,18 @@
       <code>restore</code> at all — not just the first one. The restore evaluation excludes
       package imports, so a package has no way to hook the <code>Restore</code> target; its
       targets only run during a <strong>build</strong>, which re-evaluates the project with
-      those imports included. <strong>Build is the execution trigger.</strong> This means
-      there is always a window after restoring where you can audit before the next build runs
-      the code — but only if you know to look.
+      those imports included. <strong>Build is the execution trigger for a referenced
+      package.</strong> This means there is always a window after restoring where you can audit
+      before the next build runs a <em>package's</em> code — but only if you know to look.
+    </p>
+    <p>
+      One important exception: that window protects you from a <em>package's</em> targets, not
+      from the repo's <em>own</em> build files. A pulled change to the project's
+      <code>.csproj</code>, <code>Directory.Build.props</code>/<code>.targets</code>, or an
+      <code>&lt;Import&gt;</code>ed file <em>does</em> execute during restore — so if you are
+      pulling changes you do not trust, read the diff of those files before letting anything
+      restore (another reason to disable VS auto-restore, below). For genuinely untrusted code,
+      use a sandbox.
     </p>
 
     <h2 id="setup-auto-restore">One-time setup: disable VS auto-restore</h2>
@@ -225,7 +234,7 @@
 git clone https://github.com/your-org/your-repo.git
 cd your-repo
 
-# 2. Preview what restore will pull in — no download yet
+# 2. Preview the change before restore — no download yet
 nuget-audit preview-restore --path .
 
 # 3. Review the output carefully:
@@ -245,11 +254,13 @@ nuget-audit audit --path .
     <div class="callout">
       <strong>Preview accuracy and speed</strong>
       <p>
-        By default, <code>preview-restore</code> runs an exact <code>dotnet restore</code>
-        into a temp directory — the resolved graph matches what would actually be installed.
-        Use <code>--fast</code> for a quicker approximate result when speed matters more than
-        exact accuracy. Either way, always follow preview with <code>nuget-audit audit</code>
-        after restoring (step 5) to confirm the final graph.
+        By default, <code>preview-restore</code> runs a real <code>dotnet restore</code>
+        into a temp directory — so there is no <em>resolution</em> approximation, but it still
+        resolves a reconstructed synthetic project and can diverge from the real graph (it may
+        omit SDK-, workload-, or <code>Directory.Build</code>-injected packages, and differ by
+        target framework or configuration). <code>nuget-audit audit</code>
+        after restoring (step 5) is the authoritative view — it can show packages preview
+        cannot — so always run it; a clean preview is not a guarantee of a clean audit.
       </p>
     </div>
 
@@ -297,8 +308,7 @@ dotnet restore --force-evaluate
 # Audit after restore to confirm
 nuget-audit audit --path .</code></pre>
     <p>
-      Add <code>--fast</code> to <code>preview-update</code> for a quicker approximate
-      result. For packages from a private feed, <code>--version</code> is required and
+      For packages from a private feed, <code>--version</code> is required and
       credentials must be configured via <code>NuGet.Config</code> or the Azure Artifacts
       Credential Provider.
     </p>

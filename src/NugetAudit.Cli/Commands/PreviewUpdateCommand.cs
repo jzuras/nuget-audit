@@ -41,11 +41,6 @@ internal static class PreviewUpdateCommand
             Description = "Path to TrustConfig.json, or a directory containing it. Defaults to the solution directory."
         };
 
-        var fastOption = new Option<bool>("--fast")
-        {
-            Description = "Use the approximate BFS resolver instead of running dotnet restore. Faster but may not match the actual restore graph. Not recommended for security-critical decisions."
-        };
-
         var formatOption = new Option<string>("--format")
         {
             Description = "Output format: table, csv, or json.",
@@ -64,7 +59,6 @@ internal static class PreviewUpdateCommand
             pathOption,
             versionOption,
             trustConfigOption,
-            fastOption,
             formatOption,
             outputOption
         };
@@ -77,7 +71,6 @@ internal static class PreviewUpdateCommand
             string path = parseResult.GetValue(pathOption) ?? ".";
             string? version = parseResult.GetValue(versionOption);
             string? trustConfigPath = parseResult.GetValue(trustConfigOption);
-            bool useFast = parseResult.GetValue(fastOption);
             string format = parseResult.GetValue(formatOption) ?? "table";
             string? outputFile = parseResult.GetValue(outputOption);
 
@@ -96,7 +89,7 @@ internal static class PreviewUpdateCommand
             }
 
             int exitCode = await RunPreviewUpdateAsync(
-                packageId, path, version, trustConfigPath, useFast, format, outputFile,
+                packageId, path, version, trustConfigPath, format, outputFile,
                 ct);
 
             Environment.ExitCode = exitCode;
@@ -114,7 +107,6 @@ internal static class PreviewUpdateCommand
     /// <param name="path">Path to the solution, project, or directory.</param>
     /// <param name="version">Target version; null resolves latest stable.</param>
     /// <param name="trustConfigPath">Optional path to TrustConfig.json.</param>
-    /// <param name="useFast">When true, use the approximate BFS resolver instead of dotnet restore.</param>
     /// <param name="format">Output format: table, csv, or json.</param>
     /// <param name="outputFile">Optional output file path (csv/json only).</param>
     /// <param name="ct">Cancellation token.</param>
@@ -124,7 +116,6 @@ internal static class PreviewUpdateCommand
         string path,
         string? version,
         string? trustConfigPath,
-        bool useFast,
         string format,
         string? outputFile,
         CancellationToken ct)
@@ -134,7 +125,7 @@ internal static class PreviewUpdateCommand
         using var provider = services.BuildServiceProvider();
         var previewService = provider.GetRequiredService<IPreviewService>();
 
-        var options = new PreviewUpdateOptions(path, packageId, version, trustConfigPath, UseFast: useFast);
+        var options = new PreviewUpdateOptions(path, packageId, version, trustConfigPath);
 
         PreviewUpdateResult result;
 
@@ -214,19 +205,9 @@ internal static class PreviewUpdateCommand
 
         if (result.IsApproximate is true)
         {
-            if (useFast is true)
-            {
-                AnsiConsole.MarkupLine("[yellow bold]WARNING: --fast uses an approximate BFS resolver that may not match dotnet restore.[/]");
-                AnsiConsole.MarkupLine("[yellow]  Results may differ from what actually gets installed.[/]");
-                AnsiConsole.MarkupLine("[yellow]  Do not use for security-critical decisions.[/]");
-            }
-            else
-            {
-                AnsiConsole.MarkupLine("[yellow bold]WARNING: This package is on a private feed. Exact restore is not supported for private feeds  -- results are approximate.[/]");
-                AnsiConsole.MarkupLine("[yellow]  Results may differ from what actually gets installed.[/]");
-                AnsiConsole.MarkupLine("[yellow]  Do not use for security-critical decisions.[/]");
-            }
-
+            AnsiConsole.MarkupLine("[yellow bold]WARNING: This package is on a private feed -- the default restore preview does not support private feeds, so results are approximate.[/]");
+            AnsiConsole.MarkupLine("[yellow]  Results may differ from what actually gets installed.[/]");
+            AnsiConsole.MarkupLine("[yellow]  Do not use for security-critical decisions.[/]");
             Console.WriteLine();
         }
 

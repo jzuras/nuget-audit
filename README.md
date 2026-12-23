@@ -318,9 +318,11 @@ Package Source Mapping not configured.
 
 ### `nuget-audit preview-update`
 
-Preview transitive graph changes before adding or updating a package. Runs an exact
+Preview transitive graph changes before adding or updating a package. Runs a real
 `dotnet restore` into a temp directory to resolve the graph — nothing lands in your
-real NuGet cache.
+real NuGet cache. Like `preview-restore`, it resolves a reconstructed project, so the
+result can diverge from the real graph; run `nuget-audit audit` after the change as the
+authoritative view.
 
 ```bash
 nuget-audit preview-update <package-id> [--version <ver>] --path <path>
@@ -331,7 +333,6 @@ nuget-audit preview-update <package-id> [--version <ver>] --path <path>
 | `--version` | latest | Target version |
 | `--path` | `.` | Path to solution, project, or directory |
 | `--trust-config` | CWD | Path to TrustConfig.json |
-| `--fast` | off | Use approximate BFS resolver instead of `dotnet restore` (faster, less accurate) |
 | `--format` | `table` | Output format: `table`, `csv`, or `json` |
 | `--output` | — | Write output to file; requires `--format csv` or `--format json` |
 
@@ -368,11 +369,17 @@ preview the change before running `dotnet restore --force-evaluate`.
 
 ### `nuget-audit preview-restore`
 
-Resolve the full transitive graph by running `dotnet restore` into a temp directory.
+Resolve the dependency graph by running `dotnet restore` into a temp directory.
 Use before the first restore on a newly cloned project, or any time you have edited
-package references and want to see the full graph before running the real restore.
+package references and want to review the graph before running the real restore.
 Package files land in a temp directory that is deleted after the preview; the real
 `obj/` directory is never touched.
+
+`preview-restore` resolves a reconstructed synthetic project, so its graph can diverge
+from the real restore — it may omit SDK-, workload-, or `Directory.Build`-injected
+packages, and differ by target framework or build configuration. Run `nuget-audit audit`
+after the real restore as the authoritative view; a clean preview is not a guarantee of a
+clean audit.
 
 ```bash
 nuget-audit preview-restore --path <path> [--framework <tfm>]
@@ -381,9 +388,8 @@ nuget-audit preview-restore --path <path> [--framework <tfm>]
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--path` | `.` | Path to solution, project, or directory |
-| `--framework` | auto | TFM for dependency resolution (only used with `--fast`) |
+| `--framework` | auto | TFM for dependency resolution. Auto-detected from the project file when omitted. |
 | `--trust-config` | CWD | Path to TrustConfig.json |
-| `--fast` | off | Use approximate BFS resolver instead of `dotnet restore` (faster, less accurate) |
 | `--format` | `table` | Output format: `table`, `csv`, or `json` |
 | `--output` | — | Write output to file; requires `--format csv` or `--format json` |
 
@@ -487,10 +493,10 @@ building.
 **Repo has no lock file:** Clone with the git CLI. Do not open in VS yet.
 
 ```bash
-nuget-audit preview-restore --path .   # Review before anything downloads
-# Proceed ONLY if the preview looks safe
+nuget-audit preview-restore --path .   # Early look before anything downloads
+# Investigate anything unexpected; this is a first pass, not a safety guarantee
 dotnet restore
-nuget-audit audit --path .
+nuget-audit audit --path .             # Authoritative check — treat this as the gate
 # Add to TrustConfig.json, re-run to confirm clean, then lock the graph (see above)
 ```
 
@@ -572,8 +578,11 @@ and unlike npm/pip, NuGet has no install-time script hook at all. A package's on
 build-time execution surface is the MSBuild `.props`/`.targets` it ships, and those run
 during **build**, not during `restore`: the restore evaluation excludes package imports, so
 a referenced package cannot hook the `Restore` target — no package target runs during any
-restore. Build is the execution trigger. This is why the recommended workflow is:
-preview → restore → audit immediately, before the next build.
+restore. Build is the execution trigger **for a referenced package**. (One caveat: a
+project's *own* MSBuild — its `.csproj`, `Directory.Build.props`/`.targets`, and `<Import>`s
+— *does* run during `restore`, so only run a real restore on a project you trust.) This is
+why the recommended workflow is: preview → restore → audit immediately, before the next
+build.
 
 ---
 

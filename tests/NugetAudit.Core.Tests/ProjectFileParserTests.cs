@@ -459,4 +459,149 @@ public sealed class ProjectFileParserTests : IDisposable
     }
 
     #endregion
+
+    #region DetectNonBaseSdks
+
+    /// <summary>
+    /// A project on the base <c>Microsoft.NET.Sdk</c> reports no non-base SDKs.
+    /// </summary>
+    [Fact]
+    public void DetectNonBaseSdks_BaseSdk_ReturnsEmpty()
+    {
+        string csprojPath = this.WriteCsproj("MyApp.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+
+        var parser = new ProjectFileParser();
+        var sdks = parser.DetectNonBaseSdks(csprojPath);
+
+        Assert.Empty(sdks);
+    }
+
+    /// <summary>
+    /// The attribute form <c>&lt;Project Sdk="Microsoft.NET.Sdk.Web"&gt;</c> is detected as a non-base SDK.
+    /// </summary>
+    [Fact]
+    public void DetectNonBaseSdks_WebSdkAttribute_ReturnsWebSdk()
+    {
+        string csprojPath = this.WriteCsproj("MyApp.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+
+        var parser = new ProjectFileParser();
+        var sdks = parser.DetectNonBaseSdks(csprojPath);
+
+        Assert.Equal(["Microsoft.NET.Sdk.Web"], sdks);
+    }
+
+    /// <summary>
+    /// The element form <c>&lt;Sdk Name="..." /&gt;</c> is detected (its <c>Version</c> attribute
+    /// ignored), and the base SDK on the <c>&lt;Project&gt;</c> attribute is filtered out.
+    /// </summary>
+    [Fact]
+    public void DetectNonBaseSdks_ElementForm_ReturnsNonBaseSdkAndFiltersBase()
+    {
+        string csprojPath = this.WriteCsproj("MyApp.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <Sdk Name="Microsoft.NET.Sdk.Razor" Version="1.0.0" />
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+
+        var parser = new ProjectFileParser();
+        var sdks = parser.DetectNonBaseSdks(csprojPath);
+
+        Assert.Equal(["Microsoft.NET.Sdk.Razor"], sdks);
+    }
+
+    /// <summary>
+    /// A semicolon-separated attribute with a version suffix splits into names, strips the
+    /// <c>/version</c>, and filters the base SDK.
+    /// </summary>
+    [Fact]
+    public void DetectNonBaseSdks_SemicolonSeparatedWithVersion_SplitsStripsAndFiltersBase()
+    {
+        string csprojPath = this.WriteCsproj("MyApp.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk;Custom.Sdk/1.2.3">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+
+        var parser = new ProjectFileParser();
+        var sdks = parser.DetectNonBaseSdks(csprojPath);
+
+        Assert.Equal(["Custom.Sdk"], sdks);
+    }
+
+    /// <summary>
+    /// Multiple distinct non-base SDKs are returned in declaration order.
+    /// </summary>
+    [Fact]
+    public void DetectNonBaseSdks_MultipleDistinctSdks_PreservesDeclarationOrder()
+    {
+        string csprojPath = this.WriteCsproj("MyApp.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk.Web;Custom.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+            </Project>
+            """);
+
+        var parser = new ProjectFileParser();
+        var sdks = parser.DetectNonBaseSdks(csprojPath);
+
+        Assert.Equal(["Microsoft.NET.Sdk.Web", "Custom.Sdk"], sdks);
+    }
+
+    /// <summary>
+    /// Across a multi-project <c>.slnx</c>, the same non-base SDK declared by two projects with
+    /// differing casing is reported once (deduplicated case-insensitively), preserving the first
+    /// project's casing.
+    /// </summary>
+    [Fact]
+    public void DetectNonBaseSdks_MultiProjectSlnx_DeduplicatesAcrossProjects()
+    {
+        string webDir = Path.Combine(this.TempDir, "src", "Web");
+        string apiDir = Path.Combine(this.TempDir, "src", "Api");
+        Directory.CreateDirectory(webDir);
+        Directory.CreateDirectory(apiDir);
+
+        File.WriteAllText(Path.Combine(webDir, "Web.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk.Web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(apiDir, "Api.csproj"), """
+            <Project Sdk="microsoft.net.sdk.web">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+
+        string slnxPath = Path.Combine(this.TempDir, "MySolution.slnx");
+        File.WriteAllText(slnxPath, """
+            <Solution>
+              <Project Path="src/Web/Web.csproj" />
+              <Project Path="src/Api/Api.csproj" />
+            </Solution>
+            """);
+
+        var parser = new ProjectFileParser();
+        var sdks = parser.DetectNonBaseSdks(slnxPath);
+
+        Assert.Equal(["Microsoft.NET.Sdk.Web"], sdks);
+    }
+
+    #endregion
 }

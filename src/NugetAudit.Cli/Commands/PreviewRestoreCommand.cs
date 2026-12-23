@@ -36,11 +36,6 @@ internal static class PreviewRestoreCommand
             Description = "Path to TrustConfig.json, or a directory containing it. Defaults to the solution directory."
         };
 
-        var fastOption = new Option<bool>("--fast")
-        {
-            Description = "Use the approximate BFS resolver instead of running dotnet restore. Faster but may not match the actual restore graph. Not recommended for security-critical decisions."
-        };
-
         var formatOption = new Option<string>("--format")
         {
             Description = "Output format: table, csv, or json.",
@@ -59,7 +54,6 @@ internal static class PreviewRestoreCommand
             pathOption,
             frameworkOption,
             trustConfigOption,
-            fastOption,
             formatOption,
             outputOption
         };
@@ -69,7 +63,6 @@ internal static class PreviewRestoreCommand
             string path = parseResult.GetValue(pathOption) ?? ".";
             string? framework = parseResult.GetValue(frameworkOption);
             string? trustConfigPath = parseResult.GetValue(trustConfigOption);
-            bool useFast = parseResult.GetValue(fastOption);
             string format = parseResult.GetValue(formatOption) ?? "table";
             string? outputFile = parseResult.GetValue(outputOption);
 
@@ -88,7 +81,7 @@ internal static class PreviewRestoreCommand
             }
 
             int exitCode = await RunPreviewRestoreAsync(
-                path, framework, trustConfigPath, useFast, format, outputFile,
+                path, framework, trustConfigPath, format, outputFile,
                 ct);
 
             Environment.ExitCode = exitCode;
@@ -105,7 +98,6 @@ internal static class PreviewRestoreCommand
     /// <param name="path">Path to the solution, project, or directory.</param>
     /// <param name="targetFramework">TFM used for transitive dependency resolution.</param>
     /// <param name="trustConfigPath">Optional path to TrustConfig.json.</param>
-    /// <param name="useFast">When true, use the approximate BFS resolver instead of dotnet restore.</param>
     /// <param name="format">Output format: table, csv, or json.</param>
     /// <param name="outputFile">Optional output file path (csv/json only).</param>
     /// <param name="ct">Cancellation token.</param>
@@ -114,7 +106,6 @@ internal static class PreviewRestoreCommand
         string path,
         string? targetFramework,
         string? trustConfigPath,
-        bool useFast,
         string format,
         string? outputFile,
         CancellationToken ct)
@@ -124,13 +115,15 @@ internal static class PreviewRestoreCommand
         using var provider = services.BuildServiceProvider();
         var previewService = provider.GetRequiredService<IPreviewService>();
 
-        var options = new PreviewRestoreOptions(path, targetFramework, trustConfigPath, UseFast: useFast);
+        var options = new PreviewRestoreOptions(path, targetFramework, trustConfigPath);
 
         PreviewRestoreResult result;
+        IReadOnlyList<string> injectingSdks;
 
         try
         {
             result = await previewService.PreviewRestoreAsync(options, ct);
+            injectingSdks = provider.GetRequiredService<IProjectFileParser>().DetectNonBaseSdks(path);
         }
         catch (System.Xml.XmlException)
         {
@@ -204,13 +197,7 @@ internal static class PreviewRestoreCommand
             }
         }
 
-        if (result.IsApproximate is true)
-        {
-            AnsiConsole.MarkupLine("[yellow bold]WARNING: --fast uses an approximate BFS resolver that may not match dotnet restore.[/]");
-            AnsiConsole.MarkupLine("[yellow]  Results may differ from what actually gets installed.[/]");
-            AnsiConsole.MarkupLine("[yellow]  Do not use for security-critical decisions.[/]");
-            Console.WriteLine();
-        }
+        PreviewOutputHelpers.RenderSdkIncompletenessWarning(injectingSdks);
 
         if (result.HasTrustConfig is false)
         {
@@ -310,15 +297,6 @@ internal static class PreviewRestoreCommand
         {
             AnsiConsole.MarkupLine(
                 $"[yellow]Run [bold]nuget-audit audit --path \"{Markup.Escape(path)}\"[/] after restore to review.[/]");
-            Console.WriteLine();
-        }
-
-        if (result.IsApproximate is true)
-        {
-            AnsiConsole.MarkupLine(
-                "[yellow]This is an approximate result (--fast mode).[/]");
-            AnsiConsole.MarkupLine(
-                "[yellow]Run [bold]dotnet restore[/] followed by [bold]nuget-audit audit[/] for exact results.[/]");
             Console.WriteLine();
         }
     }

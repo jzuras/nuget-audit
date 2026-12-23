@@ -269,7 +269,7 @@ new packages requiring trust review (Step 2) before building.
 ## Before Restoring a Fresh Clone
 
 When cloning a repo via the git CLI (not Visual Studio — VS restores
-automatically on open), preview the full dependency graph before restoring:
+automatically on open), preview the dependency graph before restoring:
 
 ```bash
 nuget-audit preview-restore --path "<solution-root>"
@@ -278,6 +278,10 @@ nuget-audit preview-restore --path "<solution-root>"
 Review the output for any packages that would be new or changed relative to
 what is in `TrustConfig.json`. If new untrusted packages appear, resolve them
 before running `dotnet restore`.
+
+Preview resolves an approximation, not the real restore graph (see
+"Preview resolves an approximation" below), so always confirm with
+`nuget-audit audit` after the real restore — audit is the authoritative view.
 
 ---
 
@@ -295,6 +299,31 @@ as new packages requiring trust review before proceeding.
 Note: the `preview-update` recently-published list is explicit for all packages
 regardless of trust status — no `--verbose` flag needed, unlike `nuget-audit audit`
 which requires `--verbose` to list recently published verified packages.
+
+---
+
+## Preview resolves an approximation — `audit` is the source of truth
+
+`preview-restore` and `preview-update` do **not** restore the real project. They resolve a
+**synthetic project** the tool reconstructs from the `<PackageReference>` lines it parses,
+under the base `Microsoft.NET.Sdk`, with `Directory.Build.*` and the lock file deliberately
+isolated. That is what keeps preview safe and fast — but it also means the preview graph can
+**diverge from what a real restore produces, in either direction**:
+
+- **Preview can miss packages** the real build pulls in: SDK- and workload-implicit
+  references (e.g. a `Microsoft.NET.Sdk.Web` project injects packages the base SDK does not),
+  packages declared in `Directory.Build.props`/`.targets`, `<GlobalPackageReference>` entries
+  in `Directory.Packages.props`, and packages added by an `<Import>`ed `.props`/`.targets`.
+- **Preview can differ on versions** because the target framework (only the first TFM is
+  used), build configuration, `RuntimeIdentifier`, reference `Condition`s, and CPM transitive
+  pinning are not reproduced.
+- **Preview can over-report** too: because reference `Condition`s are not evaluated, it may
+  show a package the real build would exclude.
+- Preview ignores the lock file by design, so it shows the would-be graph, not the currently
+  locked one.
+
+So **a clean preview is not a guarantee of a clean audit.** Always run `nuget-audit audit`
+after the real restore and treat it as the authoritative, full-solution view.
 
 ---
 
@@ -321,17 +350,22 @@ Multiple labels can appear together (e.g. `MSBld,Alyzr`). Exact-mode
 packages, so a newly introduced build-time execution surface is visible before
 you restore or update.
 
-**This inspection is safe even for a package you do not trust at all.** Exact-mode
-`preview-restore` / `preview-update` download the resolved closure into a throwaway
-temporary cache (never your real global package cache) and **never build** — and a
-referenced package's MSBuild `.targets` cannot execute during `restore`, only during a
-`build`. So you can point either command at an unknown or suspected-malicious project —
-for example an unsolicited take-home coding assessment — to reveal its build-time
-execution surface and its publishers *without ever executing it*; the temp cache is
-deleted afterward. Two caveats: `--fast` (approximate) mode does not download or scan, so
-it cannot report exec content; and this covers build/restore-time execution only — a
-payload that runs at application runtime (e.g. when a type is instantiated) is outside
-what the tool inspects.
+**Preview surfaces exec content without building.** Exact-mode `preview-restore` /
+`preview-update` resolve and download into a throwaway temporary cache (never your real
+global package cache) and **never build**, so they can show a package's build-time
+execution surface and its publishers before you commit to a real restore or update. The
+cache is deleted afterward.
+
+This is a convenience for inspecting the *package* surface cheaply — it is **not** a
+safety check on untrusted project code. Preview does not inspect the project's own MSBuild
+files (`.csproj` / `Directory.Build.*` / imported `.targets`), and those **do execute
+during a real `dotnet restore`**. So preview cannot certify that cloning-and-restoring an
+unknown repo is safe. To vet genuinely untrusted code, run it in a sandbox (container / VM,
+no credentials) — `nuget-audit` is a provenance-and-policy enforcer, not a malware scanner
+or a sandbox substitute.
+
+One caveat on the exec scan: it covers build/restore-time execution only — a payload that runs
+at application runtime (e.g. when a type is instantiated) is outside what the tool inspects.
 
 **What to tell the user when a package shows exec content:**
 

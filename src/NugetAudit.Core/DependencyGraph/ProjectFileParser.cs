@@ -176,7 +176,85 @@ public class ProjectFileParser : IProjectFileParser
         return results;
     }
 
+    /// <inheritdoc />
+    public IReadOnlyList<string> DetectNonBaseSdks(string path)
+    {
+        const string baseSdk = "Microsoft.NET.Sdk";
+        var projectFiles = ResolveProjectFiles(path);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var results = new List<string>();
+
+        foreach (var csprojPath in projectFiles)
+        {
+            XDocument doc;
+
+            try
+            {
+                doc = XDocument.Load(csprojPath);
+            }
+            catch when (projectFiles.Count > 1)
+            {
+                continue;
+            }
+
+            foreach (string sdk in ReadSdkNames(doc))
+            {
+                if (string.Equals(sdk, baseSdk, StringComparison.OrdinalIgnoreCase) is false
+                    && seen.Add(sdk) is true)
+                {
+                    results.Add(sdk);
+                }
+            }
+        }
+
+        return results;
+    }
+
     #region Private Helpers
+
+    /// <summary>
+    /// Reads the SDK name(s) a project declares, from both the attribute form
+    /// (<c>&lt;Project Sdk="A;B/version"&gt;</c>) and the element form (<c>&lt;Sdk Name="A" /&gt;</c>).
+    /// Any trailing <c>/version</c> on an attribute entry is stripped.
+    /// </summary>
+    /// <param name="doc">The loaded project XML document.</param>
+    /// <returns>The SDK names declared by the project (may be empty).</returns>
+    private static IEnumerable<string> ReadSdkNames(XDocument doc)
+    {
+        var root = doc.Root;
+
+        if (root is null)
+        {
+            yield break;
+        }
+
+        // Attribute form: <Project Sdk="Microsoft.NET.Sdk.Web"> (semicolon-separated, optional /version).
+        string? sdkAttr = root.Attribute("Sdk")?.Value;
+
+        if (string.IsNullOrWhiteSpace(sdkAttr) is false)
+        {
+            foreach (string part in sdkAttr.Split(';'))
+            {
+                string name = part.Split('/')[0].Trim();
+
+                if (string.IsNullOrWhiteSpace(name) is false)
+                {
+                    yield return name;
+                }
+            }
+        }
+
+        // Element form: <Sdk Name="Microsoft.NET.Sdk.Web" /> (Version is a separate attribute here).
+        foreach (var sdkElement in root.Elements("Sdk"))
+        {
+            string? name = sdkElement.Attribute("Name")?.Value?.Trim();
+
+            if (string.IsNullOrWhiteSpace(name) is false)
+            {
+                yield return name;
+            }
+        }
+    }
 
     /// <summary>
     /// Resolves a path (file or directory) to an ordered list of absolute .csproj file paths.
