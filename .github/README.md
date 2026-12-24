@@ -74,4 +74,4 @@ tests/
 
 ## License
 
-MIT — Copyright (c) James Zuras
+MIT — Copyright (©) James Zuras.
